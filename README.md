@@ -5,7 +5,7 @@
 
 ## 必要なもの
 
-- [ComfyUI](https://github.com/comfyanonymous/ComfyUI)(`http://127.0.0.1:8188` で起動)と、MOSS-Image または MiniMax-H3-Image のモデル
+- [ComfyUI](https://github.com/comfyanonymous/ComfyUI)(`http://127.0.0.1:8188` で起動)と、MOSS-Image または MiniMax-H3-Image のモデル。LAN 内の画像生成サーバー(`http://192.168.128.178:8188`、ComfyUI を `--listen` で起動)にも接続できます。ほかのアドレスに接続するときは、`src-tauri/capabilities/default.json` の `http:default` の `allow` にそのアドレスを足してビルドし直してください
 - [Ollama](https://ollama.com/)(`http://127.0.0.1:11434` で起動)と、日本語を扱えるモデル
 
 ## 使い方
