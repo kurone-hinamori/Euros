@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Settings } from "../types";
 import { type ComfyModels, type GenerateResult, type ImageRequest, detectComfy, generateImage, progressText } from "./comfy";
-import { unloadModel } from "./ollama";
+import { sameMachine, unloadModel } from "./ollama";
 
 export type JobResult = GenerateResult & { models: ComfyModels };
 
@@ -15,6 +15,7 @@ export type JobState =
 /**
  * 画像を1枚作る処理と、その進み具合・中断。
  * ComfyUI と同じ GPU に Ollama のモデルが載ったままだと止まることがあるので、先に Ollama のモデルを外す。
+ * ComfyUI と Ollama が別の機械(LAN のサーバーなど)にあるときは、GPU を取り合わないので外さない。
  */
 export function useImageJob(settings: Settings) {
   const [state, setState] = useState<JobState>({ kind: "idle" });
@@ -31,8 +32,10 @@ export function useImageJob(settings: Settings) {
       try {
         setState({ kind: "running", text: "ComfyUI のモデルを確認しています" });
         const models = await detectComfy(settings);
-        setState({ kind: "running", text: "Ollama のモデルを GPU から外しています" });
-        await unloadModel(settings);
+        if (sameMachine(settings.comfyUrl, settings.ollamaUrl)) {
+          setState({ kind: "running", text: "Ollama のモデルを GPU から外しています" });
+          await unloadModel(settings);
+        }
         // 依頼の中身がモデルで変わる(参照できるかなど)ときは、関数で受け取る
         const request = typeof req === "function" ? req(models) : req;
         const generated = await generateImage(settings, models, request, ctrl.signal, (p) => {

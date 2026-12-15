@@ -145,3 +145,22 @@ export async function chatJson<T>(
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
+
+/** この PC を指すホスト名(127.0.0.0/8、localhost、::1) */
+const isLoopback = (host: string) => host === "localhost" || host === "[::1]" || host === "::1" || /^127\./.test(host);
+
+/**
+ * 2つの URL が同じ機械を指しているか(同じ GPU を取り合うか)。
+ * 読めない URL は、外し忘れて止まるよりはよいので、同じ機械とみなす
+ */
+export function sameMachine(a: string, b: string): boolean {
+  try {
+    const host = (u: string) => {
+      const h = new URL(u.trim()).hostname.toLowerCase();
+      return isLoopback(h) ? "this-pc" : h;
+    };
+    return host(a) === host(b);
+  } catch {
+    return true;
+  }
+}
