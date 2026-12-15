@@ -6,7 +6,7 @@ import { outfitReference, wearOutfit } from "../lib/outfits";
 import { equipmentReference, joinEquipment } from "../lib/equipment";
 import { structureCharacter, translateFields } from "../lib/prompts";
 import { DEFAULT_SHEET, SHEET_SIZE, STYLE_PRESETS, sheetNegative, sheetPrompt } from "../lib/sheet";
-import { useImageJob } from "../lib/useImageJob";
+import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { useLeaveGuard } from "../lib/leaveGuard";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
 import { ProfileEditor } from "./ProfileEditor";
@@ -15,6 +15,7 @@ import { EquipmentPicker } from "./EquipmentPicker";
 import { ReferencePicker } from "./ReferencePicker";
 import { SheetOptionsEditor } from "./SheetOptionsEditor";
 import { SheetViewer } from "./SheetViewer";
+import { CountSelect, JobStatus } from "./JobControls";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -35,6 +36,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
   const [sheet, setSheet] = useState<SheetOptions>(DEFAULT_SHEET);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [chosen, setChosen] = useState(0);
+  /** 一度に作る枚数 */
+  const [count, setCount] = useState(DEFAULT_COUNT);
   const [llm, setLlm] = useState<{ kind: "structure" | "translate" } | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -159,35 +162,42 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     // 日本語を直したまま生成すると古い英語で描かれるので、先に訳す
     const a = await translate(appearance);
     if (!a) return;
-    const seed = randomSeed();
     const [width, height] = SHEET_SIZE;
     let used: PendingReference[] = [];
     let prompt = "";
     let negative = "";
-    const r = await job.run((models) => {
-      const def = engineOf(models.engine);
-      used = def.canReference(models) ? refs : [];
-      prompt = sheetPrompt({ style, appearance: a, sheet, references: used }, def);
-      negative = def.negative ? sheetNegative(sheet) : "";
-      return { prompt, negative: negative || undefined, width, height, seed, references: used.map((x) => ({ name: comfyName(x), bytes: x.bytes })) };
-    });
-    if (!r) return;
-    const c: Candidate = {
-      png: r.png,
-      appearance: a,
-      prompt,
-      negative,
-      engine: r.models.engine,
-      models: r.models,
-      seed,
-      width,
-      height,
-      references: used.map((x) => x.id),
-      workflow: r.workflow,
-      createdAt: new Date().toISOString(),
-    };
-    setCandidates([...candidates, c]);
-    setChosen(candidates.length);
+    let seed = 0;
+    // 1枚ずつ seed を変えて順に作り、できた順に候補に足す(最初の1枚を選んでおく)
+    const start = candidates.length;
+    await job.runMany(
+      count,
+      (models) => {
+        const def = engineOf(models.engine);
+        used = def.canReference(models) ? refs : [];
+        prompt = sheetPrompt({ style, appearance: a, sheet, references: used }, def);
+        negative = def.negative ? sheetNegative(sheet) : "";
+        seed = randomSeed();
+        return { prompt, negative: negative || undefined, width, height, seed, references: used.map((x) => ({ name: comfyName(x), bytes: x.bytes })) };
+      },
+      (r, i) => {
+        const c: Candidate = {
+          png: r.png,
+          appearance: a,
+          prompt,
+          negative,
+          engine: r.models.engine,
+          models: r.models,
+          seed,
+          width,
+          height,
+          references: used.map((x) => x.id),
+          workflow: r.workflow,
+          createdAt: new Date().toISOString(),
+        };
+        setCandidates((list) => [...list, c]);
+        if (i === 0) setChosen(start);
+      },
+    );
   };
 
   const save = async () => {
@@ -327,15 +337,14 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
                 <button onClick={job.cancel}>中断</button>
               ) : (
                 <button className={candidates.length ? "" : "primary"} disabled={busy} onClick={() => void generate()}>
-                  {candidates.length ? "もう1枚作る" : "シートを生成"}
+                  {candidates.length ? "さらに作る" : "シートを生成"}
                 </button>
               )}
+              <CountSelect value={count} onChange={setCount} disabled={busy} />
               <span className="muted">
                 {engine.label} · {SHEET_SIZE[0]}×{SHEET_SIZE[1]}
               </span>
-              {job.state.kind === "running" && <span className="muted">{job.state.text}</span>}
-              {job.state.kind === "cancelled" && <span className="muted">中断しました</span>}
-              {job.state.kind === "error" && <span className="error">{job.state.message}</span>}
+              <JobStatus state={job.state} />
             </div>
             {candidates.length > 0 && (
               <>
