@@ -10,7 +10,7 @@ import { expressionChanges, sheetNegative, sheetPrompt } from "../lib/sheet";
 import { figureText, normalizeFigure } from "../lib/figure";
 import { loadCharacter, loadFile, saveCharacter } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
-import { useImageJob } from "../lib/useImageJob";
+import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { useLeaveGuard } from "../lib/leaveGuard";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
 import { OutfitPicker } from "./OutfitPicker";
@@ -21,6 +21,7 @@ import { RegionSelector } from "./RegionSelector";
 import { SheetOptionsEditor } from "./SheetOptionsEditor";
 import { SheetViewer } from "./SheetViewer";
 import { FigureEditor } from "./ShapeEditor";
+import { CountSelect, JobStatus } from "./JobControls";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -73,6 +74,8 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   const [boxes, setBoxes] = useState<Box1000[]>([]);
   const [candidates, setCandidates] = useState<EditCandidate[]>([]);
   const [chosen, setChosen] = useState(-1);
+  /** 一度に作る枚数 */
+  const [count, setCount] = useState(DEFAULT_COUNT);
   const [llm, setLlm] = useState<"instruction" | "translate" | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState("");
@@ -282,12 +285,17 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     let prompt = "";
     let negative = "";
     let refIds: string[] = [];
-    let seed = randomSeed();
-    const r = await job.run((models) => {
+    let seed = 0;
+    const instructionJa = applied.map((x) => x.ja).join("／");
+    // 1枚ずつ seed を変えて順に作り、できた順に候補に足す(最初の1枚を選んでおく)
+    const start = candidates.length;
+    await job.runMany(count, (models, i) => {
       const def = engineOf(models.engine);
       const canRef = def.canReference(models);
       // 参照できないモデルでは、同じ seed で描き直す
       used = method === "reference" && !canRef ? "same_seed" : method;
+      // 同じ seed では何枚作っても同じ画像になるので、1枚だけ作る
+      if (used === "same_seed" && i > 0) return null;
       seed = used === "same_seed" ? base.seed : randomSeed();
       const extra =
         canRef && used !== "redraw"
@@ -307,24 +315,25 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         references: [...(withBase ? [baseImage] : []), ...extra.map((x) => ({ name: x.name, bytes: x.bytes }))],
         redraw: used === "redraw" ? { ...baseImage, boxes } : undefined,
       };
+    }, (r, i) => {
+      const c: Candidate = {
+        png: r.png,
+        appearance: a,
+        prompt,
+        negative,
+        engine: r.models.engine,
+        models: r.models,
+        seed,
+        width,
+        height,
+        references: refIds,
+        workflow: r.workflow,
+        createdAt: new Date().toISOString(),
+      };
+      const m = used;
+      setCandidates((list) => [...list, { c, method: m, boxes: m === "redraw" ? boxes : undefined, instructionJa }]);
+      if (i === 0) setChosen(start);
     });
-    if (!r) return;
-    const c: Candidate = {
-      png: r.png,
-      appearance: a,
-      prompt,
-      negative,
-      engine: r.models.engine,
-      models: r.models,
-      seed,
-      width,
-      height,
-      references: refIds,
-      workflow: r.workflow,
-      createdAt: new Date().toISOString(),
-    };
-    setCandidates([...candidates, { c, method: used, boxes: used === "redraw" ? boxes : undefined, instructionJa: applied.map((x) => x.ja).join("／") }]);
-    setChosen(candidates.length);
   };
 
   /** プロフィール・画風・表情・参照画像を保存する(シートは変えない) */
@@ -477,7 +486,10 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
             </label>
           ))}
         </div>
-        {method === "reference" && engine.id === "moss" && <p className="muted small-text">MOSS-Image では Edit LoRA が必要です。ない場合は「同じ seed で描き直す」になります。</p>}
+        {method === "reference" && engine.id === "moss" && (
+          <p className="muted small-text">MOSS-Image では Edit LoRA が必要です。ない場合は「同じ seed で描き直す」になり、1枚だけ作ります。</p>
+        )}
+        {method === "same_seed" && <p className="muted small-text">同じ seed では何枚作っても同じ画像になるので、1枚だけ作ります。</p>}
 
         {method === "redraw" ? (
           <RegionSelector src={baseUrl} boxes={boxes} onChange={setBoxes} disabled={busy} />
@@ -490,15 +502,14 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
             <button onClick={job.cancel}>中断</button>
           ) : (
             <button className="primary" disabled={busy} onClick={() => void generate()}>
-              {candidates.length ? "もう1枚作る" : "描き直す"}
+              {candidates.length ? "さらに作る" : "描き直す"}
             </button>
           )}
+          <CountSelect value={method === "same_seed" ? 1 : count} onChange={setCount} disabled={busy || method === "same_seed"} />
           <span className="muted">
             {engine.label} · 版 {ch.revisions.indexOf(base) + 1} から
           </span>
-          {job.state.kind === "running" && <span className="muted">{job.state.text}</span>}
-          {job.state.kind === "cancelled" && <span className="muted">中断しました</span>}
-          {job.state.kind === "error" && <span className="error">{job.state.message}</span>}
+          <JobStatus state={job.state} />
         </div>
 
         {candidates.length > 0 && (

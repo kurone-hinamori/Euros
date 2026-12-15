@@ -131,6 +131,10 @@ details.card[open] > summary::before { content: "－ "; }
 .candidate { padding: 0; border: 2px solid var(--line); flex: 0 0 auto; }
 .candidate img { display: block; height: 90px; }
 .candidate.active { border-color: var(--strong); }
+.outfit-image .candidates { margin: 8px 0 0; flex-wrap: wrap; }
+.outfit-image .candidate img { display: block; width: auto; height: 60px; border: none; border-radius: 0; }
+select.count-select { width: auto; }
+select.count-select.small { padding: 2px 6px; font-size: 12px; }
 .viewer { border: 1px solid var(--line); border-radius: var(--radius); background: #fff; overflow: auto; max-height: 75vh; }
 .viewer img { display: block; width: 100%; cursor: zoom-in; }
 .viewer.zoom img { width: auto; max-width: none; cursor: zoom-out; }

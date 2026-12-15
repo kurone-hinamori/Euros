@@ -10,8 +10,9 @@ import { translateFields } from "../lib/prompts";
 import { EQUIPMENT_IMAGE_SIZE, STYLE_PRESETS, equipmentImageNegative, equipmentImagePrompt } from "../lib/sheet";
 import { deleteEquipment, listEquipment, loadFile, saveEquipment } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
-import { useImageJob } from "../lib/useImageJob";
+import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
+import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
 import { EquipmentPicker, EquipmentThumb } from "./EquipmentPicker";
 import { EquipmentShapeEditor, type EquipmentShape } from "./ShapeEditor";
@@ -131,6 +132,9 @@ function EquipmentEditor(props: {
   const [style, setStyle] = useState(STYLE_PRESETS[0].en);
   const [similar, setSimilar] = useState<Equipment | undefined>(props.basedOn?.image ? props.basedOn : undefined);
   const job = useImageJob(props.settings);
+  /** 一度に作る枚数と、作った画像 */
+  const [count, setCount] = useState(DEFAULT_COUNT);
+  const { made, add: addMade } = useMadeImages();
   const input = useRef<HTMLInputElement>(null);
   const savedUrl = useFileUrl(o?.id ?? "", o?.image, "equipment");
   const shownUrl = image === undefined ? savedUrl : image?.url;
@@ -202,21 +206,23 @@ function EquipmentEditor(props: {
         }
       }
       const [width, height] = EQUIPMENT_IMAGE_SIZE;
-      const seed = randomSeed();
-      const r = await job.run((models) => {
+      // 1枚ずつ seed を変えて順に作る。最初の1枚を見本にし、ほかは下の一覧から選べる
+      await job.runMany(count, (models, i) => {
         const def = engineOf(models.engine);
         const useRef = !!ref && def.canReference(models);
-        if (ref && !useRef) setNote(`${def.label} では画像を参照できないので、「${similar?.name}」に似せずに説明だけで作ります。`);
+        if (ref && !useRef && i === 0) setNote(`${def.label} では画像を参照できないので、「${similar?.name}」に似せずに説明だけで作ります。`);
         return {
           prompt: equipmentImagePrompt(a.equipment.en, style, def, useRef),
           negative: def.negative ? equipmentImageNegative() : undefined,
           width,
           height,
-          seed,
+          seed: randomSeed(),
           references: useRef ? [{ name: `equipment-${similar!.id}.${similar!.image!.split(".").pop()}`, bytes: ref! }] : [],
         };
+      }, (r, i) => {
+        addMade(r.png);
+        if (i === 0) setImage(pngImage(r.png, "png"));
       });
-      if (r) setImage(pngImage(r.png, "png"));
     } finally {
       setBusy(null);
     }
@@ -272,6 +278,7 @@ function EquipmentEditor(props: {
           }}
         >
           {shownUrl ? <img src={shownUrl} alt="見本" /> : <div className="noimage">画像をここにドロップ</div>}
+          <MadeStrip made={made} active={image?.bytes} onPick={(b) => setImage(pngImage(b, "png"))} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
               画像を選ぶ
@@ -311,10 +318,9 @@ function EquipmentEditor(props: {
                   {shownUrl ? "作り直す" : "画像を作る"}
                 </button>
               )}
+              <CountSelect value={count} onChange={setCount} disabled={!!busy} small />
             </div>
-            {job.state.kind === "running" && <span className="muted small-text">{job.state.text}</span>}
-            {job.state.kind === "cancelled" && <span className="muted small-text">中断しました</span>}
-            {job.state.kind === "error" && <span className="error small-text">{job.state.message}</span>}
+            <JobStatus state={job.state} small />
           </div>
           <p className="muted small-text">
             誰も持っていない装備品だけの絵が、キャラクターに持たせやすい見本になります。「前の装備品に似せる」を選ぶと、その画像の形を引き継いで描きます(画像を参照できるモデルのとき)。

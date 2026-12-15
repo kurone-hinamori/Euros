@@ -7,10 +7,11 @@ import { translateFields } from "../lib/prompts";
 import { randomSeed } from "../lib/character";
 import { engineOf } from "../lib/comfy";
 import { OUTFIT_IMAGE_SIZE, STYLE_PRESETS, outfitImageNegative, outfitImagePrompt } from "../lib/sheet";
-import { useImageJob } from "../lib/useImageJob";
+import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { deleteOutfit, listOutfits, saveOutfit } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
+import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
 import { OutfitThumb } from "./OutfitPicker";
 
@@ -96,6 +97,9 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
   /** 説明から画像を作るときの画風 */
   const [style, setStyle] = useState(STYLE_PRESETS[0].en);
   const job = useImageJob(props.settings);
+  /** 一度に作る枚数と、作った画像 */
+  const [count, setCount] = useState(DEFAULT_COUNT);
+  const { made, add: addMade } = useMadeImages();
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const savedUrl = useFileUrl(o?.id ?? "", o?.image, "outfits");
@@ -121,6 +125,9 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
       setError(message(e));
     }
   };
+
+  /** 作った画像の1枚を見本にする(見本の URL は作った画像の一覧とは別に持つ) */
+  const pickMade = (bytes: Uint8Array) => setImage({ bytes, ext: "png", url: URL.createObjectURL(new Blob([bytes as BlobPart], { type: "image/png" })) });
 
   /** 日本語を直した項目を英語にする */
   const translate = async (): Promise<Appearance | null> => {
@@ -155,12 +162,18 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
     setBusy("generate");
     try {
       const [width, height] = OUTFIT_IMAGE_SIZE;
-      const seed = randomSeed();
-      const r = await job.run((models) => {
-        const def = engineOf(models.engine);
-        return { prompt: outfitImagePrompt(a, style, def), negative: def.negative ? outfitImageNegative() : undefined, width, height, seed, references: [] };
-      });
-      if (r) setImage({ bytes: r.png, ext: "png", url: URL.createObjectURL(new Blob([r.png as BlobPart], { type: "image/png" })) });
+      // 1枚ずつ seed を変えて順に作る。最初の1枚を見本にし、ほかは下の一覧から選べる
+      await job.runMany(
+        count,
+        (models) => {
+          const def = engineOf(models.engine);
+          return { prompt: outfitImagePrompt(a, style, def), negative: def.negative ? outfitImageNegative() : undefined, width, height, seed: randomSeed(), references: [] };
+        },
+        (r, i) => {
+          addMade(r.png);
+          if (i === 0) pickMade(r.png);
+        },
+      );
     } finally {
       setBusy(null);
     }
@@ -216,6 +229,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
           }}
         >
           {shownUrl ? <img src={shownUrl} alt="見本" /> : <div className="noimage">画像をここにドロップ</div>}
+          <MadeStrip made={made} active={image?.bytes} onPick={pickMade} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
               画像を選ぶ
@@ -245,10 +259,9 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
                   {shownUrl ? "作り直す" : "画像を作る"}
                 </button>
               )}
+              <CountSelect value={count} onChange={setCount} disabled={!!busy} small />
             </div>
-            {job.state.kind === "running" && <span className="muted small-text">{job.state.text}</span>}
-            {job.state.kind === "cancelled" && <span className="muted small-text">中断しました</span>}
-            {job.state.kind === "error" && <span className="error small-text">{job.state.message}</span>}
+            <JobStatus state={job.state} small />
           </div>
           <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => void pickFile(e.target.files).then(() => (e.target.value = ""))} />
           <p className="muted small-text">人が着ていない衣装だけの絵が、ほかのキャラクターに着せやすい見本になります。「画像を作る」は、右の衣装と小物の説明から ComfyUI で描きます。</p>
