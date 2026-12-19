@@ -250,7 +250,7 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
           </table>
         </div>
       ) : (
-        <SheetViewer src={sheetUrl} />
+        <SheetViewer src={sheetUrl} label="キャラクターシート" />
       )}
 
       <nav className="tabs">

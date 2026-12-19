@@ -522,7 +522,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         {method === "redraw" ? (
           <RegionSelector src={baseUrl} layout={baseLayout} boxes={boxes} onChange={setBoxes} disabled={busy} />
         ) : (
-          <SheetViewer src={current ? urls[chosen] : baseUrl} />
+          <SheetViewer src={current ? urls[chosen] : baseUrl} label={current ? `候補 ${chosen + 1}` : "いまのキャラクターシート"} />
         )}
 
         <div className="row" style={{ marginTop: 12 }}>
@@ -552,7 +552,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
                 </button>
               ))}
             </div>
-            {method === "redraw" && current && <SheetViewer src={urls[chosen]} />}
+            {method === "redraw" && current && <SheetViewer src={urls[chosen]} label={`候補 ${chosen + 1}`} />}
             {current && (
               <details className="prompt">
                 <summary>

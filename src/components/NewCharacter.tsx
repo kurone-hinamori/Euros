@@ -394,7 +394,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
                     ))}
                   </div>
                 )}
-                <SheetViewer src={urls[chosen]} />
+                <SheetViewer src={urls[chosen]} label={`候補 ${chosen + 1}`} />
                 {current && (
                   <details className="prompt">
                     <summary>この候補のプロンプト(seed {current.seed})</summary>

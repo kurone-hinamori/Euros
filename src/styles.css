@@ -136,9 +136,32 @@ details.card[open] > summary::before { content: "－ "; }
 .outfit-image .candidate img { display: block; width: auto; height: 60px; border: none; border-radius: 0; }
 select.count-select { width: auto; }
 select.count-select.small { padding: 2px 6px; font-size: 12px; }
-.viewer { border: 1px solid var(--line); border-radius: var(--radius); background: #fff; overflow: auto; max-height: 75vh; }
-.viewer img { display: block; width: 100%; cursor: zoom-in; }
-.viewer.zoom img { width: auto; max-width: none; cursor: zoom-out; }
+/* 画像は枠に収める(縦長でもスクロールしない)。押すと大きく表示する */
+.viewer { border: 1px solid var(--line); border-radius: var(--radius); background: #fff; overflow: hidden; display: flex; justify-content: center; }
+.viewer img { display: block; max-width: 100%; max-height: 75vh; width: auto; height: auto; cursor: zoom-in; }
+
+/* 大きく表示(Freyja の ImageZoom と同じ) */
+.zoom { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.88); display: flex; flex-direction: column; }
+.zoom-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.zoom-head .grow { flex: 1; min-width: 0; }
+.zoom-head .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zoom-head .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.zoom-head .segmented button { border: none; border-radius: 0; padding: 3px 14px; font-size: 12px; }
+.zoom-head .segmented button + button { border-left: 1px solid var(--line); }
+.zoom-head .segmented button.active { background: var(--strong, #eee); color: var(--strong-text, #111); font-weight: 600; }
+.zoom-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 8px; position: relative; }
+.zoom-stage img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; user-select: none; }
+/* 倍率を選んだら、画像の大きさは倍率どおり。はみ出したらスクロール(ドラッグでも動かせる) */
+.zoom-stage.scaled { overflow: auto; }
+.zoom-stage.scaled img { max-width: none; max-height: none; object-fit: fill; flex-shrink: 0; }
+.zoom-stage.zoomed { display: grid; place-items: safe center; cursor: grab; }
+.zoom-stage.zoomed:active { cursor: grabbing; }
+.minimap { position: fixed; right: 20px; bottom: 56px; z-index: 51; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); }
+.minimap-body { position: relative; cursor: pointer; touch-action: none; }
+.minimap-body img { display: block; width: 100%; height: 100%; opacity: 0.85; pointer-events: none; user-select: none; }
+.minimap-frame { position: absolute; border: 2px solid #fff; outline: 1px solid #000; background: rgba(255, 255, 255, 0.12); pointer-events: none; }
+.zoom-hint { flex-shrink: 0; padding: 4px 12px; font-size: 11px; color: var(--muted); text-align: center; background: var(--panel); border-top: 1px solid var(--line); }
+.zoom-note { flex-shrink: 0; max-height: 20vh; overflow: auto; padding: 8px 12px; background: var(--panel); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 details.prompt { margin-top: 10px; }
 details.prompt summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 details.prompt pre { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; margin: 8px 0 0; }

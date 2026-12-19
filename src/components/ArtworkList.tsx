@@ -443,7 +443,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
             </div>
             {shownImg && (
               <div>
-                <SheetViewer src={shownUrl} />
+                <SheetViewer src={shownUrl} label={art.title || "作品"} />
                 <div className="row">
                   <span className="muted small-text grow">
                     {[shownImg.cast.join("、"), shownImg.nsfw && "NSFW", shownImg.enhanced && "エンハンサーあり", `seed ${shownImg.seed}`, engineOf(shownImg.engine).label, new Date(shownImg.createdAt).toLocaleString()].filter(Boolean).join(" · ")}
