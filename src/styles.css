@@ -155,7 +155,9 @@ select.count-select.small { padding: 2px 6px; font-size: 12px; }
 /* 倍率を選んだら、画像の大きさは倍率どおり。はみ出したらスクロール(ドラッグでも動かせる) */
 .zoom-stage.scaled { overflow: auto; }
 .zoom-stage.scaled img { max-width: none; max-height: none; object-fit: fill; flex-shrink: 0; }
-.zoom-stage.zoomed { display: grid; place-items: safe center; cursor: grab; }
+/* はみ出したときは左上から並べ、margin: auto で中央に寄せる(justify-content: center だと左や上がはみ出して、スクロールで行けなくなる) */
+.zoom-stage.zoomed { display: flex; justify-content: flex-start; align-items: flex-start; cursor: grab; }
+.zoom-stage.zoomed img { margin: auto; }
 .zoom-stage.zoomed:active { cursor: grabbing; }
 .minimap { position: fixed; right: 20px; bottom: 56px; z-index: 51; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); }
 .minimap-body { position: relative; cursor: pointer; touch-action: none; }
