@@ -123,10 +123,11 @@ details.card[open] > summary::before { content: "－ "; }
 .small-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .small-grid .tile .meta { padding: 6px 10px; }
 .outfit-tile .thumb img, .small-grid .thumb img { object-fit: contain; }
-.outfit-edit { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 12px; }
-.outfit-image { flex: 0 0 280px; }
-.outfit-image.background-image { flex-basis: 400px; }
-.outfit-image img, .outfit-image .noimage { display: flex; align-items: center; justify-content: center; width: 100%; height: 240px; object-fit: contain; background: var(--hover); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); }
+/* 衣装・装備品・背景の編集。見本の画像は上に大きく出し、入力欄はその下に置く */
+.outfit-edit { display: flex; flex-direction: column; gap: 16px; align-items: stretch; margin-bottom: 12px; }
+.outfit-image { flex: none; width: 100%; }
+.outfit-image > img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; margin: 0 auto; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }
+.outfit-image .noimage { display: flex; align-items: center; justify-content: center; width: 100%; height: 240px; background: var(--hover); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); }
 
 .candidates { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 10px; }
 .candidate { padding: 0; border: 2px solid var(--line); flex: 0 0 auto; }

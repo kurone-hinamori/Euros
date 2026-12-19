@@ -13,6 +13,7 @@ import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
 import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
+import { ZoomImg } from "./SheetViewer";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
 import { EquipmentPicker, EquipmentThumb } from "./EquipmentPicker";
 import { EquipmentShapeEditor, type EquipmentShape } from "./ShapeEditor";
@@ -277,7 +278,7 @@ function EquipmentEditor(props: {
             void pickFile(e.dataTransfer.files);
           }}
         >
-          {shownUrl ? <img src={shownUrl} alt="見本" /> : <div className="noimage">画像をここにドロップ</div>}
+          {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "見本"} /> : <div className="noimage">画像をここにドロップ</div>}
           <MadeStrip made={made} active={image?.bytes} onPick={(b) => setImage(pngImage(b, "png"))} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>

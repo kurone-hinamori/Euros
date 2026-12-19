@@ -17,3 +17,14 @@ export function SheetViewer({ src, label = "画像" }: { src?: string; label?: s
     </>
   );
 }
+
+/** 押すと大きく表示する画像(衣装・装備品・背景の見本など) */
+export function ZoomImg({ src, alt }: { src: string; alt: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <img src={src} alt={alt} title="クリックで大きく表示" style={{ cursor: "zoom-in" }} onClick={() => setOpen(true)} />
+      {open && <ImageZoom items={[{ url: src, label: alt }]} index={0} onIndex={() => undefined} onClose={() => setOpen(false)} />}
+    </>
+  );
+}

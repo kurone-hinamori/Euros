@@ -12,6 +12,7 @@ import { deleteOutfit, listOutfits, saveOutfit } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
 import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
+import { ZoomImg } from "./SheetViewer";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
 import { OutfitThumb } from "./OutfitPicker";
 
@@ -228,7 +229,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
             void pickFile(e.dataTransfer.files);
           }}
         >
-          {shownUrl ? <img src={shownUrl} alt="見本" /> : <div className="noimage">画像をここにドロップ</div>}
+          {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "見本"} /> : <div className="noimage">画像をここにドロップ</div>}
           <MadeStrip made={made} active={image?.bytes} onPick={pickMade} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>

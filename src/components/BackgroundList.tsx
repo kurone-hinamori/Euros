@@ -11,6 +11,7 @@ import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
 import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
+import { ZoomImg } from "./SheetViewer";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -322,7 +323,7 @@ function BackgroundEditor(props: {
             void pickFile(e.dataTransfer.files);
           }}
         >
-          {shownUrl ? <img src={shownUrl} alt="背景" /> : <div className="noimage">画像をここにドロップ</div>}
+          {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "背景"} /> : <div className="noimage">画像をここにドロップ</div>}
           <MadeStrip made={made} active={image?.bytes} onPick={(b) => setImage(pngImage(b, "png"))} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
