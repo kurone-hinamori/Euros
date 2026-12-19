@@ -327,7 +327,8 @@ Euros 0.6 から、人のいない場所の絵(教室・森・酒場など)を�
 | `timeOfDay` | `any`(決めない)/ `morning`(朝)/ `day`(昼)/ `evening`(夕方)/ `night`(夜) |
 | `description` | 場所の説明 `{ ja, en }`。`en` は生成に使う英語で、人物は書かない |
 | `image` | 画像(`refs/<画像の id>.png` など)。ないこともある |
-| `aspect` | 画像の向き。`landscape`(横長 16:9、2048×1152)/ `portrait`(縦長 9:16、1152×2048)/ `square`(正方形、1536×1536) |
+| `aspect` | 画像の向き。`portrait23`(縦長 2:3、1024×1536)/ `portrait34`(縦長 3:4、1536×2048)/ `portrait`(縦長 9:16、1152×2048)/ `square`(正方形、1536×1536)/ `landscape43`(横長 4:3、2048×1536)/ `landscape`(横長 16:9、2048×1152)。作品と同じ向きを選べる(2:3・3:4・4:3 は 0.6.1 から) |
+| `detail` | エンハンサー(MOSS-Image)で詳しくした場所の説明。`{ "en": 英語, "from": 元にした description.en }`。`from` が今の `description.en` と同じときだけ、背景の画像と作品で `description.en` の代わりに使う。省略できます(0.6.1 から) |
 | `basedOn` | 元にした背景の id(「これを元に新しく登録」で作ったとき)。省略できます |
 
 ```json

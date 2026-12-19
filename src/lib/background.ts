@@ -8,9 +8,12 @@ import { newId, saveBackground, saveFile } from "./storage";
 
 /** 向きごとの画像の大きさ */
 export const BACKGROUND_SIZE: Record<BackgroundAspect, [number, number]> = {
-  landscape: [2048, 1152],
+  portrait23: [1024, 1536],
+  portrait34: [1536, 2048],
   portrait: [1152, 2048],
   square: [1536, 1536],
+  landscape43: [2048, 1536],
+  landscape: [2048, 1152],
 };
 
 const TIME_EN: Record<TimeOfDay, string> = {
@@ -24,6 +27,39 @@ const TIME_EN: Record<TimeOfDay, string> = {
 const CATEGORY_EN: Record<BackgroundCategory, string> = { outdoor: "outdoor scene", indoor: "indoor scene", other: "scene" };
 
 const trimDot = (t: string) => t.trim().replace(/[.。、,;]+$/, "");
+
+/** 背景を描くときに使う場所の説明(英語)。エンハンサーで詳しくした説明があれば、それを使う */
+export function placeText(b: Pick<Background, "description" | "detail">): string {
+  return b.detail && b.detail.from.trim() === b.description.en.trim() && b.detail.en.trim() ? b.detail.en.trim() : b.description.en.trim();
+}
+
+/**
+ * エンハンサーが書いた場所の説明を整える。
+ * 頭の画風(「Studio photograph of」など)と、指示を言い返しただけの文(「No time of day … is described」など)を除く
+ */
+export function cleanDetail(text: string): string {
+  const out = text
+    .trim()
+    .replace(/^(an?\s+)?((studio|digital|anime[- ]style|realistic|detailed)\s+)*(photograph|photo|illustration|image|picture|render(ing)?|painting|artwork)\s+of\s+/i, "")
+    .replace(/,?\s*(focusing strictly on[^,.]*?)?\s*without any (people|persons|humans)(?=[,.])/gi, "")
+    .split(/(?<=\.)\s+/)
+    .filter((t) => !/\b(is|are) (described|included|shown|depicted)\b|\bno (time of day|living|people|person|humans?)\b/i.test(t))
+    .join(" ");
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+/**
+ * エンハンサーに渡す文。場所の作り(配置・建物・家具・素材・色)だけを詳しくさせる。
+ * 時間帯・光・画風は、背景を描くときや作品で別に決めるので書かせない
+ */
+export function backgroundEnhancerInput(en: string, category: BackgroundCategory): string {
+  return [
+    `Background art, ${CATEGORY_EN[category]}: ${trimDot(en)}.`,
+    "Describe only the place itself in concrete detail: its layout, architecture, furniture and objects and where they are, materials, colors and the camera viewpoint.",
+    "Do not describe the time of day, lighting, weather, mood or art style, and do not include any people or animals.",
+    "About 100 words.",
+  ].join(" ");
+}
 
 /**
  * 背景の画像を描くプロンプト。人も文字もない、場所だけの絵にする。
@@ -82,6 +118,7 @@ export async function createBackground(input: {
   timeOfDay: TimeOfDay;
   aspect: BackgroundAspect;
   description: AppearanceField;
+  detail?: Background["detail"];
   image?: { bytes: Uint8Array; ext: string };
   basedOn?: string;
 }): Promise<Background> {
@@ -97,6 +134,7 @@ export async function createBackground(input: {
     timeOfDay: input.timeOfDay,
     aspect: input.aspect,
     description: input.description,
+    ...(input.detail ? { detail: input.detail } : {}),
     ...(input.basedOn ? { basedOn: input.basedOn } : {}),
   };
   const b = await setBackgroundImage(base, input.image ?? null);

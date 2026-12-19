@@ -1,4 +1,5 @@
 import type { Appearance, ArtBox, ArtImage, ArtText, Artwork, Background, Box1000, Character, Outfit, Settings, TimeOfDay } from "../types";
+import { placeText } from "./background";
 import { ARTWORK_SCHEMA_VERSION, ART_SIZE } from "../types";
 import { DEFAULT_NEGATIVE, type EngineDef } from "./comfy";
 import { chatJson } from "./ollama";
@@ -257,7 +258,8 @@ export function resolveBoxes(a: Artwork, cat: ArtCatalog): ResolvedBox[] {
 /** 背景の英語(登録した背景か、文章の場所) */
 function backgroundText(a: Artwork, cat: ArtCatalog): string {
   const bg = a.background.id ? cat.backgrounds[a.background.id] : undefined;
-  const place = bg ? bg.description.en : (a.background.text?.en ?? "");
+  // 登録した背景は、エンハンサーで詳しくした説明があればそれを使う(どの作品でも同じ場所に見えるように)
+  const place = bg ? placeText(bg) : (a.background.text?.en ?? "");
   // 登録した背景の時間帯は、作品の時間帯を決めていないときだけ使う
   const time = a.background.timeOfDay !== "any" ? a.background.timeOfDay : (bg?.timeOfDay ?? "any");
   return [trimDot(place), TIME_EN[time]].filter(Boolean).join(", ");

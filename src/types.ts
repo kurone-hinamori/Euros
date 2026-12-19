@@ -277,9 +277,17 @@ export const TIMES_OF_DAY: TimeOfDay[] = ["any", "morning", "day", "evening", "n
 export const TIME_OF_DAY_LABEL: Record<TimeOfDay, string> = { any: "決めない", morning: "朝", day: "昼", evening: "夕方", night: "夜" };
 
 /** 背景の画像の向き */
-export type BackgroundAspect = "landscape" | "portrait" | "square";
-export const BACKGROUND_ASPECTS: BackgroundAspect[] = ["landscape", "portrait", "square"];
-export const BACKGROUND_ASPECT_LABEL: Record<BackgroundAspect, string> = { landscape: "横長(16:9)", portrait: "縦長(9:16)", square: "正方形" };
+/** 背景の向き。作品と同じ向きを選べる(portrait23 / portrait34 / landscape43 は v0.6.1 で足した) */
+export type BackgroundAspect = "portrait23" | "portrait34" | "portrait" | "square" | "landscape43" | "landscape";
+export const BACKGROUND_ASPECTS: BackgroundAspect[] = ["portrait23", "portrait34", "portrait", "square", "landscape43", "landscape"];
+export const BACKGROUND_ASPECT_LABEL: Record<BackgroundAspect, string> = {
+  portrait23: "縦長 2:3",
+  portrait34: "縦長 3:4",
+  portrait: "縦長 9:16",
+  square: "正方形",
+  landscape43: "横長 4:3",
+  landscape: "横長 16:9",
+};
 
 export const BACKGROUND_SCHEMA_VERSION = 1;
 
@@ -298,6 +306,11 @@ export interface Background {
   /** 画像(refs/<id>.png など)。ないこともある */
   image?: string;
   /** 画像の向き(作ったときのもの) */
+  /**
+   * エンハンサー(MOSS-Image)で詳しくした場所の説明(英語)。from は元にした description.en。
+   * description.en を直すと使わなくなる(作り直すまで)。v0.6.1 で足した
+   */
+  detail?: { en: string; from: string };
   aspect: BackgroundAspect;
   /** 元にした背景(「これを元に新しく登録」で作ったとき) */
   basedOn?: string;

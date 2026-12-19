@@ -3,8 +3,8 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import type { Background, BackgroundAspect, BackgroundCategory, Settings, TimeOfDay } from "../types";
 import { BACKGROUND_ASPECTS, BACKGROUND_ASPECT_LABEL, BACKGROUND_CATEGORIES, BACKGROUND_CATEGORY_LABEL, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
 import { randomSeed, readReference } from "../lib/character";
-import { engineOf } from "../lib/comfy";
-import { BACKGROUND_SIZE, backgroundNegative, backgroundPrompt, createBackground, setBackgroundImage, translateBackground } from "../lib/background";
+import { engineOf, enhancePrompt } from "../lib/comfy";
+import { BACKGROUND_SIZE, backgroundEnhancerInput, cleanDetail, backgroundNegative, backgroundPrompt, createBackground, setBackgroundImage, translateBackground } from "../lib/background";
 import { STYLE_PRESETS } from "../lib/sheet";
 import { deleteBackground, listBackgrounds, loadFile, saveBackground } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
@@ -126,15 +126,20 @@ function BackgroundEditor(props: {
   const [en, setEn] = useState(src?.description.en ?? "");
   /** en を訳したときの日本語(日本語を直したら訳し直す) */
   const [enFrom, setEnFrom] = useState(src?.description.ja ?? "");
+  /** エンハンサーで詳しくした説明と、元にした英語 */
+  const [detail, setDetail] = useState(src?.detail?.en ?? "");
+  const [detailFrom, setDetailFrom] = useState(src?.detail?.from ?? "");
   /** 入れ替えた画像(null は外した、undefined は変えていない) */
   const [image, setImage] = useState<{ bytes: Uint8Array; ext: string; url: string } | null | undefined>();
-  const [busy, setBusy] = useState<"translate" | "generate" | "save" | null>(null);
+  const [busy, setBusy] = useState<"translate" | "enhance" | "generate" | "save" | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [style, setStyle] = useState(STYLE_PRESETS[0].en);
   /** 元にした背景の画像を参照して描く */
   const [useBase, setUseBase] = useState(!!props.basedOn?.image);
   const job = useImageJob(props.settings);
+  /** 最後に ComfyUI でしたこと(進み具合やエラーを、押したボタンの近くに出す) */
+  const [jobKind, setJobKind] = useState<"enhance" | "generate">("generate");
   const [count, setCount] = useState(DEFAULT_COUNT);
   const { made, add: addMade } = useMadeImages();
   const input = useRef<HTMLInputElement>(null);
@@ -149,6 +154,9 @@ function BackgroundEditor(props: {
   );
 
   const stale = ja.trim() !== enFrom.trim() || (!!ja.trim() && !en.trim());
+  /** 詳しい説明が、いまの英語から作ったものか(違えば使わない) */
+  const detailOk = !!detail.trim() && !stale && detailFrom.trim() === en.trim();
+  const detailValue = () => (detail.trim() ? { en: detail.trim(), from: detailFrom } : undefined);
   const dirty =
     image !== undefined ||
     name !== (o?.name ?? name) ||
@@ -157,6 +165,7 @@ function BackgroundEditor(props: {
     aspect !== (o?.aspect ?? aspect) ||
     ja !== (o?.description.ja ?? "") ||
     en !== (o?.description.en ?? "") ||
+    detail !== (o?.detail?.en ?? "") ||
     (!o && !!ja.trim());
   useLeaveGuard(busy === "generate" ? "画像を作っています。画面を離れると中断します。" : dirty && busy !== "save" ? "保存していない背景の変更があります。画面を離れると変更は消えます。" : null);
 
@@ -196,6 +205,32 @@ function BackgroundEditor(props: {
     }
   };
 
+  /** エンハンサー(MOSS-Image)で場所の説明を詳しくする */
+  const enhance = async () => {
+    setError("");
+    setNote("");
+    const text = await translate();
+    if (!text) return;
+    setBusy("enhance");
+    setJobKind("enhance");
+    try {
+      await job.runMany(
+        0,
+        () => null,
+        () => undefined,
+        async (models, signal, status, progress) => {
+          if (models.engine !== "moss") throw new Error(`エンハンサーは MOSS-Image だけで使えます(いまは ${engineOf(models.engine).label})`);
+          status("エンハンサーで場所の説明を詳しくしています");
+          const out = await enhancePrompt(props.settings, models, backgroundEnhancerInput(text, category), randomSeed(), signal, progress);
+          setDetail(cleanDetail(out));
+          setDetailFrom(text);
+        },
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   /** 説明から、人のいない背景の画像を作る */
   const generate = async () => {
     setError("");
@@ -203,6 +238,7 @@ function BackgroundEditor(props: {
     const text = await translate();
     if (!text) return;
     setBusy("generate");
+    setJobKind("generate");
     try {
       const base = useBase ? props.basedOn : undefined;
       let ref: Uint8Array | null = null;
@@ -221,7 +257,7 @@ function BackgroundEditor(props: {
           const withRef = !!ref && def.canReference(models);
           if (ref && !withRef && i === 0) setNote(`${def.label} では画像を参照できないので、「${base?.name}」を元にせず説明だけで作ります。`);
           return {
-            prompt: backgroundPrompt({ description: text, category, timeOfDay, style }, def, withRef),
+            prompt: backgroundPrompt({ description: detailOk ? detail.trim() : text, category, timeOfDay, style }, def, withRef),
             negative: def.negative ? backgroundNegative() : undefined,
             width,
             height,
@@ -247,9 +283,10 @@ function BackgroundEditor(props: {
     try {
       const description = { ja: ja.trim(), en: text };
       if (!o) {
-        await createBackground({ name, category, timeOfDay, aspect, description, image: image ?? undefined, basedOn: props.basedOn?.id });
+        await createBackground({ name, category, timeOfDay, aspect, description, detail: detailValue(), image: image ?? undefined, basedOn: props.basedOn?.id });
       } else {
-        let next: Background = { ...o, name: name.trim() || o.name, category, timeOfDay, aspect, description, updatedAt: new Date().toISOString() };
+        let next: Background = { ...o, name: name.trim() || o.name, category, timeOfDay, aspect, description, detail: detailValue(), updatedAt: new Date().toISOString() };
+        if (!next.detail) delete next.detail;
         // 前の画像のファイルは残す
         if (image !== undefined) next = await setBackgroundImage(next, image);
         await saveBackground(next);
@@ -325,7 +362,7 @@ function BackgroundEditor(props: {
               )}
               <CountSelect value={count} onChange={setCount} disabled={!!busy} small />
             </div>
-            <JobStatus state={job.state} small />
+            {jobKind === "generate" && <JobStatus state={job.state} small />}
           </div>
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -359,7 +396,7 @@ function BackgroundEditor(props: {
               <select disabled={!!busy} value={aspect} onChange={(e) => setAspect(e.target.value as BackgroundAspect)}>
                 {BACKGROUND_ASPECTS.map((a) => (
                   <option key={a} value={a}>
-                    {BACKGROUND_ASPECT_LABEL[a]}
+                    {BACKGROUND_ASPECT_LABEL[a]}({BACKGROUND_SIZE[a].join("×")})
                   </option>
                 ))}
               </select>
@@ -395,7 +432,38 @@ function BackgroundEditor(props: {
               {busy === "translate" ? "英語に訳しています…" : "英語に訳す"}
             </button>
           </div>
-          <p className="muted small-text">人のいない場所だけを描きます。説明に人物を書いても、英語には入れません。</p>
+          <label className="field">
+            <span>
+              詳しい説明(エンハンサー)
+              {detail.trim() && !detailOk && <span className="muted">(英語を直したので、いまは使いません。作り直すか、外してください)</span>}
+            </span>
+            <textarea
+              rows={5}
+              className="en"
+              disabled={!!busy}
+              placeholder="「エンハンサーで詳しくする」を押すと、MOSS-Image が場所の作りを詳しい英語に書き直します。"
+              value={detail}
+              onChange={(e) => {
+                setDetail(e.target.value);
+                if (!stale) setDetailFrom(en);
+              }}
+            />
+          </label>
+          <div className="row">
+            <button className="small" disabled={!!busy || !ja.trim()} onClick={() => void enhance()}>
+              {busy === "enhance" ? "詳しくしています…" : detail.trim() ? "エンハンサーで作り直す" : "エンハンサーで詳しくする"}
+            </button>
+            {detail.trim() && (
+              <button className="small ghost" disabled={!!busy} onClick={() => setDetail("")}>
+                外す
+              </button>
+            )}
+          </div>
+          {jobKind === "enhance" && <JobStatus state={job.state} small />}
+          <p className="muted small-text">
+            人のいない場所だけを描きます。説明に人物を書いても、英語には入れません。
+            詳しい説明があれば、背景の画像と、この背景を使う作品の両方で、英語の代わりに使います(どの作品でも同じ場所に見えやすくなります)。時間帯・光・画風は書かせず、描くときに足します。
+          </p>
           {note && <p className="muted small-text">{note}</p>}
         </div>
       </div>
