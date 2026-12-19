@@ -4,7 +4,7 @@ import { EQUIPMENT_CATEGORIES, EQUIPMENT_CATEGORY_LABEL } from "../types";
 import { createEquipment, equipmentNameOf } from "../lib/equipment";
 import { cropImage } from "../lib/outfits";
 import { translateFields } from "../lib/prompts";
-import { SHEET_REGIONS, detailParts } from "../lib/sheet";
+import { detailParts, sheetRegions } from "../lib/sheet";
 import { loadFile } from "../lib/storage";
 import { EquipmentShapeEditor, type EquipmentShape } from "./ShapeEditor";
 
@@ -15,8 +15,16 @@ export function RegisterEquipment(props: { settings: Settings; ch: Character; re
   const { ch, rev } = props;
   const a = rev.appearance;
 
-  // 見本の画像にする区画。装備品の区画があればそれを、なければ(前の版では武器は小物に入っていた)小物の区画を先に出す
+  // 見本の画像にする区画。構成 1 のシートは、装備品の区画があればそれを、なければ(前の版では武器は小物に入っていた)小物の区画を先に出す。
+  // 構成 2 のシートには装備品だけの絵がないので、正面の立ち姿か備考の区画から選ぶ
   const crops = useMemo(() => {
+    const region = (label: string) => sheetRegions(rev.layout).find((r) => r.label === label)!.box;
+    if (rev.layout === 2)
+      return [
+        { key: "front", label: "正面の立ち姿", box: region("正面") },
+        { key: "notes", label: "備考の区画", box: region("備考") },
+        { key: "none", label: "画像なし(説明だけ)" },
+      ] as { key: string; label: string; box?: Box1000 }[];
     const parts = detailParts(a, ch.sheet.notHuman);
     const box = (k: string) => parts.find((p) => p.key === k)?.box;
     const list: { key: string; label: string; box?: Box1000 }[] = [];
@@ -24,10 +32,10 @@ export function RegisterEquipment(props: { settings: Settings; ch: Character; re
     if (eq) list.push({ key: "equipment", label: "装備品の区画", box: eq });
     const acc = box("accessories");
     if (acc) list.push({ key: "accessories", label: "小物の区画", box: acc });
-    list.push({ key: "detail", label: "衣装・小物の区画の全体", box: SHEET_REGIONS.find((r) => r.label === "衣装・小物")!.box });
+    list.push({ key: "detail", label: "衣装・小物の区画の全体", box: region("衣装・小物") });
     list.push({ key: "none", label: "画像なし(説明だけ)" });
     return list;
-  }, [a, ch.sheet.notHuman]);
+  }, [a, ch.sheet.notHuman, rev.layout]);
 
   const first = a.equipment.ja.trim() ? a.equipment : a.accessories;
   const [name, setName] = useState(equipmentNameOf(ch.profile.name));

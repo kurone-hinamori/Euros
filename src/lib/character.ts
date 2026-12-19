@@ -1,9 +1,9 @@
-import type { Appearance, Character, ImageEngine, Profile, ReferenceImage, Revision, SheetOptions } from "../types";
+import type { Appearance, Character, Figure, ImageEngine, Profile, ReferenceImage, Revision, SheetLayout, SheetOptions } from "../types";
 import { APPEARANCE_KEYS, CHARACTER_SCHEMA_VERSION } from "../types";
 import type { ComfyModels, Graph } from "./comfy";
 import { newId, saveCharacter, saveFile } from "./storage";
 
-export const emptyProfile = (): Profile => ({ name: "", reading: "", age: "", gender: "", role: "", personality: "", speech: "", background: "", notes: "" });
+export const emptyProfile = (): Profile => ({ name: "", reading: "", age: "", gender: "", species: "", role: "", personality: "", speech: "", background: "", notes: "" });
 
 export const emptyAppearance = (): Appearance => Object.fromEntries(APPEARANCE_KEYS.map((k) => [k, { ja: "", en: "" }])) as Appearance;
 
@@ -43,6 +43,9 @@ export interface Candidate {
   references: string[];
   workflow: Graph;
   createdAt: string;
+  /** シートの構成と、描かせたプロフィールの文字(構成 2) */
+  layout: SheetLayout;
+  sheetText?: string[];
 }
 
 /** 候補から版を作る */
@@ -64,6 +67,8 @@ export function revisionOf(c: Candidate, kind: Revision["kind"], extra: Partial<
     references: c.references,
     workflow: c.workflow,
     image: `sheets/${id}.png`,
+    layout: c.layout,
+    ...(c.sheetText ? { sheetText: c.sheetText } : {}),
     ...extra,
   };
 }
@@ -76,6 +81,8 @@ export async function createCharacter(input: {
   sheet: SheetOptions;
   references: PendingReference[];
   chosen: Candidate;
+  /** 身長やバスト・ウエスト・ヒップなど(空なら書かない) */
+  figure?: Figure;
 }): Promise<Character> {
   const id = newId();
   const now = new Date().toISOString();
@@ -96,6 +103,7 @@ export async function createCharacter(input: {
     sheet: input.sheet,
     revisions: [rev],
     currentRevision: rev.id,
+    ...(input.figure ? { figure: input.figure } : {}),
   };
   await saveCharacter(character);
   return character;

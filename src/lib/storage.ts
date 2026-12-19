@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Appearance, Character, CharacterSummary, Equipment, Outfit, Settings } from "../types";
+import type { Appearance, Artwork, Background, Character, CharacterSummary, Equipment, Outfit, Settings } from "../types";
 import { APPEARANCE_KEYS, DEFAULT_SETTINGS } from "../types";
 import { normalizeFigure, withEquipmentShape } from "./figure";
 
@@ -12,6 +12,8 @@ export const loadCharacter = async (id: string) => {
   const c = await invoke<Character>("load_character", { id });
   return {
     ...c,
+    // 種族は v0.6.0 で足した項目
+    profile: { ...c.profile, species: c.profile.species ?? "" },
     appearance: fillAppearance(c.appearance),
     revisions: c.revisions.map((r) => ({ ...r, appearance: fillAppearance(r.appearance) })),
     figure: normalizeFigure(c.figure),
@@ -21,8 +23,8 @@ export const saveCharacter = (character: Character) => invoke<void>("save_charac
 /** ライブラリの .trash に移す */
 export const deleteCharacter = (id: string) => invoke<void>("delete_character", { id });
 
-/** キャラクターか、登録した衣装か装備品か */
-export type Kind = "characters" | "outfits" | "equipment";
+/** キャラクターか、登録した衣装か装備品か背景か */
+export type Kind = "characters" | "outfits" | "equipment" | "backgrounds" | "artworks";
 
 /** file は "sheets/<id>.png" や "refs/<id>.jpg" */
 export const saveFile = (id: string, file: string, bytes: Uint8Array, kind: Kind = "characters") => invoke<void>("save_file", bytes, { headers: { id, file, kind } });
@@ -42,6 +44,18 @@ export const listEquipment = async () => {
 export const saveEquipment = (equipment: Equipment) => invoke<void>("save_equipment", { equipment });
 /** ライブラリの .trash に移す */
 export const deleteEquipment = (id: string) => invoke<void>("delete_equipment", { id });
+
+export const listBackgrounds = () => invoke<Background[]>("list_backgrounds");
+export const saveBackground = (background: Background) => invoke<void>("save_background", { background });
+/** ライブラリの .trash に移す */
+export const deleteBackground = (id: string) => invoke<void>("delete_background", { id });
+
+export const listArtworks = () => invoke<Artwork[]>("list_artworks");
+export const saveArtwork = (artwork: Artwork) => invoke<void>("save_artwork", { artwork });
+/** ライブラリの .trash に移す */
+export const deleteArtwork = (id: string) => invoke<void>("delete_artwork", { id });
+/** ライブラリの画像を、選んだ場所に写す */
+export const exportImage = (id: string, file: string, kind: Kind, path: string) => invoke<void>("export_image", { id, file, kind, path });
 
 /** キャラクターを .euros(zip)に書き出す */
 export const exportCharacter = (id: string, path: string) => invoke<void>("export_character", { id, path });

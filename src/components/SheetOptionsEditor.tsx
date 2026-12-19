@@ -1,5 +1,5 @@
 import type { SheetOptions } from "../types";
-import { STYLE_PRESETS } from "../lib/sheet";
+import { MAX_DETAILS, STYLE_PRESETS } from "../lib/sheet";
 
 /** 画風と、シートに並べる表情 */
 export function SheetOptionsEditor(props: { style: string; sheet: SheetOptions; onChange: (style: string, sheet: SheetOptions) => void; disabled?: boolean }) {
@@ -7,6 +7,8 @@ export function SheetOptionsEditor(props: { style: string; sheet: SheetOptions; 
   const preset = STYLE_PRESETS.find((p) => p.en === style);
   const setExp = (i: number, field: "ja" | "en", v: string) =>
     props.onChange(style, { ...sheet, expressions: sheet.expressions.map((e, j) => (j === i ? { ...e, [field]: v } : e)) });
+  const details = sheet.details ?? [];
+  const setDetails = (next: typeof details) => props.onChange(style, { ...sheet, details: next });
   return (
     <div>
       <label className="field">
@@ -22,7 +24,7 @@ export function SheetOptionsEditor(props: { style: string; sheet: SheetOptions; 
         <textarea className="en" rows={2} disabled={props.disabled} value={style} onChange={(e) => props.onChange(e.target.value, sheet)} />
       </label>
       <div className="field">
-        <span>表情一覧(最大9つ。左が画面に出す名前、右が生成に使う英語)</span>
+        <span>表情一覧(最大9つ。左が画面に出す名前、右が生成に使う英語。英語が空なら、描く前に日本語から訳します)</span>
         {sheet.expressions.map((e, i) => (
           <div key={i} className="exp-row">
             <input disabled={props.disabled} value={e.ja} onChange={(ev) => setExp(i, "ja", ev.target.value)} />
@@ -39,6 +41,23 @@ export function SheetOptionsEditor(props: { style: string; sheet: SheetOptions; 
             onClick={() => props.onChange(style, { ...sheet, expressions: [...sheet.expressions, { ja: "", en: "" }] })}
           >
             表情を足す
+          </button>
+        </div>
+      </div>
+      <div className="field">
+        <span>備考に拡大して描く細部(最大{MAX_DETAILS}つ。左がシートに添える短い説明、右が描くものの英語。英語が空なら、描く前に日本語から訳します)</span>
+        {details.map((d, i) => (
+          <div key={i} className="exp-row">
+            <input disabled={props.disabled} placeholder="例)スカーフの結び目" value={d.ja} onChange={(ev) => setDetails(details.map((x, j) => (j === i ? { ...x, ja: ev.target.value } : x)))} />
+            <input className="en" disabled={props.disabled} value={d.en} onChange={(ev) => setDetails(details.map((x, j) => (j === i ? { ...x, en: ev.target.value } : x)))} />
+            <button className="small ghost" disabled={props.disabled} onClick={() => setDetails(details.filter((_, j) => j !== i))}>
+              外す
+            </button>
+          </div>
+        ))}
+        <div>
+          <button className="small" disabled={props.disabled || details.length >= MAX_DETAILS} onClick={() => setDetails([...details, { ja: "", en: "" }])}>
+            細部を足す
           </button>
         </div>
       </div>

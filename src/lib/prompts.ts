@@ -1,6 +1,8 @@
-import type { Appearance, AppearanceField, AppearanceKey, Profile, Settings } from "../types";
+import type { Appearance, AppearanceField, AppearanceKey, Figure, Profile, Settings, SheetDetail } from "../types";
 import { APPEARANCE_KEYS, APPEARANCE_LABEL } from "../types";
 import { chatJson } from "./ollama";
+import { normalizeFigure } from "./figure";
+import { MAX_DETAILS } from "./sheet";
 
 // Ollama に頼む処理。日本語の説明を、外見の項目(日本語と英語)とプロフィールに整理する。
 
@@ -23,13 +25,19 @@ const appearanceSchema = {
   required: [...APPEARANCE_KEYS],
 };
 
-const PROFILE_KEYS = ["name", "reading", "age", "gender", "role", "personality", "speech", "background"] as const;
+const PROFILE_KEYS = ["name", "reading", "age", "gender", "species", "role", "personality", "speech", "background"] as const;
+
+const FIGURE_KEYS = ["heightCm", "bustTopCm", "bustUnderCm", "waistCm", "hipCm"] as const;
 
 export interface Structured {
   profile: Omit<Profile, "notes">;
   appearance: Appearance;
   /** 人ではない(ロボット・動物・物など) */
   notHuman: boolean;
+  /** 身長とバスト・ウエスト・ヒップ(シートのプロフィールの文字に書く) */
+  figure?: Figure;
+  /** 備考に拡大して描く細部 */
+  details: SheetDetail[];
 }
 
 /** 日本語の説明を、プロフィールと外見の項目に整理する */
@@ -37,11 +45,13 @@ export async function structureCharacter(s: Settings, input: { description: stri
   const system = `あなたはキャラクターデザイナーです。日本語で書かれたキャラクターの説明を読み、キャラクターシートを描くための設定に整理します。
 
 出力は JSON です。
-- profile:name(名前)、reading(読み仮名)、age(年齢)、gender(性別)、role(立場・職業)、personality(性格)、speech(口調・一人称)、background(経歴)。説明にないものは、説明に合う短い案を書く。名前が指定されていればそのまま使う。指定がなければ、説明に合う名前を考える(「未指定」などにしない)。
+- profile:name(名前)、reading(読み仮名、ひらがな)、age(年齢。「16」のように数字だけか、「不明」「数百歳」など)、gender(性別。「女」「男」のように短く)、species(種族。「人間」「エルフ」など短く)、role(立場・職業)、personality(性格)、speech(口調・一人称)、background(経歴)。説明にないものは、説明に合う短い案を書く。名前が指定されていればそのまま使う。指定がなければ、説明に合う名前を考える(「未指定」などにしない)。
+- figure:数値(cm)。heightCm は身長(説明になければ年齢や体格に合う値)。女性なら bustTopCm(バストのトップ)、bustUnderCm(アンダー)、waistCm、hipCm も、説明や体型に合う値を入れる。女性でなければ、この4つは 0。人ではないときは、すべて 0。
 - appearance:外見の項目。それぞれ ja と en を持つ。
 ${FIELD_GUIDE}
   outfit は服装の全体(上着・下・靴まで。鎧やマントもここ)、accessories は身に着けている小物(髪飾り・眼鏡・鞄など)、equipment は手に持つ装備品(剣・杖・弓・盾・銃・道具など。複数なら全部)。equipment には物の見た目だけを書き、どちらの手に持つかなどの持ち方は書かない(シートでは装備品を単体で描くため)。
 - notHuman:人ではない(ロボット・動物・物など)なら true。人の姿をした人外(獣耳の人やアンドロイドなど)は false。
+- details:シートの備考に拡大して描く、絵を描く人が確かめたい細部を 2〜${MAX_DETAILS} 個(髪飾り、校章、服の模様やラインの入り方、靴、武器の柄など、全身の絵では小さくて分かりにくい所)。ja は絵に添える短い日本語(10文字程度。かぎかっこは付けない)、en は描くものの英語("close-up of ..." の形で、色・形・模様を具体的に)。
 
 ${EN_RULES}
 ${JA_RULES}`;
@@ -58,8 +68,10 @@ ${JA_RULES}`;
         profile: { type: "object", properties: Object.fromEntries(PROFILE_KEYS.map((k) => [k, { type: "string" }])), required: [...PROFILE_KEYS] },
         appearance: appearanceSchema,
         notHuman: { type: "boolean" },
+        figure: { type: "object", properties: Object.fromEntries(FIGURE_KEYS.map((k) => [k, { type: "number" }])), required: [...FIGURE_KEYS] },
+        details: { type: "array", items: { type: "object", properties: { ja: { type: "string" }, en: { type: "string" } }, required: ["ja", "en"] } },
       },
-      required: ["profile", "appearance", "notHuman"],
+      required: ["profile", "appearance", "notHuman", "figure", "details"],
     },
     signal,
   });
@@ -67,7 +79,48 @@ ${JA_RULES}`;
     profile: Object.fromEntries(PROFILE_KEYS.map((k) => [k, String(out.profile?.[k] ?? "").trim()])) as Structured["profile"],
     appearance: cleanAppearance(out.appearance),
     notHuman: !!out.notHuman,
+    // 0 やおかしい値は normalizeFigure が落とす
+    figure: normalizeFigure(out.figure),
+    details: (Array.isArray(out.details) ? out.details : [])
+      .map((d) => ({ ja: String(d?.ja ?? "").trim().replace(/^[「『]|[」』]$/g, ""), en: String(d?.en ?? "").trim() }))
+      .filter((d) => d.ja && d.en)
+      .slice(0, MAX_DETAILS),
   };
+}
+
+/** 英語の欄が空の表情や備考の細部に、日本語から英語を付ける(描くときに抜け落ちないように) */
+export async function translateSheetItems(
+  s: Settings,
+  items: { expressions: { ja: string; en: string }[]; details: SheetDetail[] },
+  signal?: AbortSignal,
+): Promise<{ expressions: { ja: string; en: string }[]; details: SheetDetail[] }> {
+  const need = [
+    ...items.expressions.map((e, i) => ({ kind: "expression" as const, i, ja: e.ja.trim() })).filter((x, j) => x.ja && !items.expressions[j].en.trim()),
+    ...items.details.map((d, i) => ({ kind: "detail" as const, i, ja: d.ja.trim() })).filter((x, j) => x.ja && !items.details[j].en.trim()),
+  ];
+  if (!need.length) return items;
+  const out = await chatJson<{ en: string[] }>(s, {
+    messages: [
+      {
+        role: "system",
+        content: `キャラクターシートに描く項目の日本語を、画像生成に使う短い英語にします。出力は JSON で、en は入力と同じ順の英語の配列です。
+- expression(表情)は、顔の表情が分かる英語の語句にする(例:「ドヤ顔」→ "smug proud face, confident grin")。
+- detail(備考に拡大して描く細部)は、"close-up of ..." の形にする。`,
+      },
+      { role: "user", content: need.map((x, n) => `${n + 1}. ${x.kind}: ${x.ja}`).join("\n") },
+    ],
+    schema: { type: "object", properties: { en: { type: "array", items: { type: "string" } } }, required: ["en"] },
+    signal,
+  });
+  const expressions = items.expressions.map((e) => ({ ...e }));
+  const details = items.details.map((d) => ({ ...d }));
+  need.forEach((x, n) => {
+    const en = String(out.en?.[n] ?? "").trim();
+    if (!en) return;
+    if (x.kind === "expression") expressions[x.i].en = en;
+    else details[x.i].en = en;
+  });
+  return { expressions, details };
 }
 
 function cleanAppearance(a: Partial<Record<AppearanceKey, Partial<AppearanceField>>> | undefined): Appearance {

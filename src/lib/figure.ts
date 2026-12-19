@@ -52,6 +52,10 @@ export function normalizeFigure(f: unknown): Figure | undefined {
   if (build) out.build = build;
   const heads = positive(o.heads, 12);
   if (heads !== undefined && heads >= 1) out.heads = heads;
+  for (const k of ["bustTopCm", "bustUnderCm", "waistCm", "hipCm"] as const) {
+    const v = positive(o[k], 500);
+    if (v !== undefined) out[k] = v;
+  }
   const body = normalizeBody(o.body);
   if (body) out.body = body;
   return Object.keys(out).length ? out : undefined;
@@ -86,7 +90,17 @@ export function figureText(f: Figure | undefined, notHuman: boolean): string {
     const size = BODY_SIZE_KEYS[b.form].filter((k) => b.size[k] !== undefined).map((k) => `${BODY_SIZE_LABEL[k]} ${b.size[k]}m`);
     return [BODY_FORM_LABEL[b.form], ...size].join(" · ");
   }
-  return [f.heightCm !== undefined && `身長 ${f.heightCm}cm`, f.build && BUILD_LABEL[f.build], f.heads !== undefined && `${f.heads}頭身`].filter(Boolean).join(" · ");
+  const b = [f.bustTopCm, f.bustUnderCm].filter((v) => v !== undefined).join("/");
+  return [
+    f.heightCm !== undefined && `身長 ${f.heightCm}cm`,
+    f.build && BUILD_LABEL[f.build],
+    f.heads !== undefined && `${f.heads}頭身`,
+    b && `B ${b}`,
+    f.waistCm !== undefined && `W ${f.waistCm}`,
+    f.hipCm !== undefined && `H ${f.hipCm}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** 装備品の型と寸法を一行で見せる(なければ空) */

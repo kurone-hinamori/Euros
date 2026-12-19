@@ -1,22 +1,27 @@
-import type { Appearance, AppearanceKey, Box1000, Expression, ReferenceImage, SheetOptions } from "../types";
-import { APPEARANCE_KEYS } from "../types";
+import type { Appearance, AppearanceKey, Box1000, Expression, Figure, Profile, ReferenceImage, SheetDetail, SheetLayout, SheetOptions } from "../types";
+import { APPEARANCE_KEYS, SHEET_LAYOUT } from "../types";
 import { DEFAULT_NEGATIVE, type EngineDef } from "./comfy";
 
-// キャラクターシートのプロンプト。1枚の中に、左に正面・横・背面の立ち姿、右上に表情一覧、右下に衣装と小物の詳細を置く。
+// キャラクターシートのプロンプト。
+// 構成 2(v0.6.0 から):左上にノーマル顔のアップ、左下にプロフィールの文字、右上に正面・横・背面の全身、右下に表情と備考(細部の拡大図)。
+// 構成 1(v0.5 まで):左に正面・横・背面、右上に表情一覧、右下に衣装・小物・装備品。前の版を直すときだけ使う。
 
 /** シートの仕上がりの大きさ(3:2) */
 export const SHEET_SIZE: [number, number] = [2304, 1536];
 
 export const DEFAULT_EXPRESSIONS: Expression[] = [
-  { ja: "通常", en: "neutral" },
-  { ja: "笑顔", en: "gentle smile" },
-  { ja: "大笑い", en: "laughing with mouth open" },
-  { ja: "怒り", en: "angry" },
-  { ja: "悲しみ", en: "sad with teary eyes" },
-  { ja: "驚き", en: "surprised" },
+  { ja: "ノーマル", en: "neutral" },
+  { ja: "笑顔", en: "happy smile" },
+  { ja: "泣き顔", en: "crying with tears" },
+  { ja: "軽蔑する顔", en: "contemptuous look, looking down with disdain" },
+  { ja: "ドヤ顔", en: "smug proud face, confident grin" },
+  { ja: "困り顔", en: "troubled face, worried eyebrows" },
 ];
 
-export const DEFAULT_SHEET: SheetOptions = { expressions: DEFAULT_EXPRESSIONS, notHuman: false };
+/** 備考に描ける細部の数 */
+export const MAX_DETAILS = 4;
+
+export const DEFAULT_SHEET: SheetOptions = { expressions: DEFAULT_EXPRESSIONS, notHuman: false, details: [] };
 
 export const STYLE_PRESETS: { label: string; en: string }[] = [
   { label: "アニメ(セル塗り)", en: "Japanese anime style, clean thin line art, flat cel shading, soft natural colors" },
@@ -46,7 +51,7 @@ export const appearanceText = (a: Appearance) =>
     .map((k) => `${EN_LABEL[k]}: ${trimDot(a[k].en)}.`)
     .join(" ");
 
-/** 区画(0〜1000 の [上, 左, 下, 右]) */
+/** 構成 1 の区画(0〜1000 の [上, 左, 下, 右]) */
 const VIEWS: { box: Box1000; en: string }[] = [
   { box: [30, 10, 970, 200], en: "full-body front view, standing straight, arms relaxed" },
   { box: [30, 205, 970, 395], en: "full-body side view facing right, standing straight" },
@@ -101,14 +106,71 @@ export function detailParts(
   return [{ key: "outfit", box: [y0, x0, y1, split - 5] as Box1000, ...parts.outfit }, ...stack(side, split + 5, x1)];
 }
 
-/** 範囲を選ぶときの区画 */
-export const SHEET_REGIONS: { label: string; box: Box1000 }[] = [
-  { label: "正面", box: [0, 0, 1000, 202] },
-  { label: "横", box: [0, 198, 1000, 398] },
-  { label: "背面", box: [0, 394, 1000, 600] },
-  { label: "表情一覧", box: [0, 600, 555, 1000] },
-  { label: "衣装・小物", box: [555, 600, 1000, 1000] },
-];
+/** 構成 2 の区画 */
+const L2 = {
+  face: [20, 10, 540, 290] as Box1000,
+  text: [570, 10, 980, 290] as Box1000,
+  views: [
+    { box: [20, 310, 600, 533] as Box1000, en: "full-body front view, standing straight, arms relaxed" },
+    { box: [20, 540, 600, 763] as Box1000, en: "full-body side view facing right, standing straight" },
+    { box: [20, 770, 600, 990] as Box1000, en: "full-body back view, standing straight" },
+  ],
+  /** 表情と備考を合わせた区画(備考がなければ表情だけで使う) */
+  bottom: [620, 310, 980, 990] as Box1000,
+  /** 備考があるときの表情の右端と備考の左端 */
+  split: 760,
+};
+
+/** 範囲を選ぶときの区画(シートの構成ごと) */
+const REGIONS: Record<SheetLayout, { label: string; box: Box1000 }[]> = {
+  1: [
+    { label: "正面", box: [0, 0, 1000, 202] },
+    { label: "横", box: [0, 198, 1000, 398] },
+    { label: "背面", box: [0, 394, 1000, 600] },
+    { label: "表情一覧", box: [0, 600, 555, 1000] },
+    { label: "衣装・小物", box: [555, 600, 1000, 1000] },
+  ],
+  2: [
+    { label: "顔", box: [0, 0, 555, 300] },
+    { label: "プロフィール", box: [555, 0, 1000, 300] },
+    { label: "正面", box: [0, 300, 610, 537] },
+    { label: "横", box: [0, 537, 610, 767] },
+    { label: "背面", box: [0, 767, 610, 1000] },
+    { label: "表情一覧", box: [610, 300, 1000, 767] },
+    { label: "備考", box: [610, 767, 1000, 1000] },
+  ],
+};
+
+export const sheetRegions = (layout: SheetLayout = 1) => REGIONS[layout] ?? REGIONS[1];
+
+// ---------------------------------------------------------------- プロフィールの文字(構成 2)
+
+const isFemale = (gender: string) => /女|female|woman|girl/i.test(gender);
+const cm = (v: number | undefined) => (v === undefined ? "" : `${v}cm`);
+
+/**
+ * シートの左下に描かせるプロフィールの文字(1行ずつ)。空の項目は書かない。
+ * バスト・ウエスト・ヒップは女性のときだけ書く
+ */
+export function profileLines(p: Pick<Profile, "name" | "reading" | "age" | "gender" | "species">, figure: Figure | undefined, notHuman: boolean): string[] {
+  const t = (v: string) => v.trim();
+  const age = t(p.age);
+  const lines = [
+    t(p.name) && `名前：${t(p.name)}${t(p.reading) ? `（${t(p.reading)}）` : ""}`,
+    age && `年齢：${age}${/^\d+$/.test(age) ? "歳" : ""}`,
+    t(p.gender) && `性別：${t(p.gender)}`,
+    t(p.species) && `種族：${t(p.species)}`,
+    !notHuman && figure?.heightCm !== undefined && `身長：${cm(figure.heightCm)}`,
+  ];
+  if (!notHuman && figure && isFemale(p.gender)) {
+    const bust =
+      figure.bustTopCm !== undefined && figure.bustUnderCm !== undefined
+        ? `トップ${cm(figure.bustTopCm)}/アンダー${cm(figure.bustUnderCm)}`
+        : cm(figure.bustTopCm ?? figure.bustUnderCm);
+    lines.push(bust && `バスト：${bust}`, figure.waistCm !== undefined && `ウエスト：${cm(figure.waistCm)}`, figure.hipCm !== undefined && `ヒップ：${cm(figure.hipCm)}`);
+  }
+  return lines.filter((l): l is string => !!l);
+}
 
 /** 表情の区画の列の数(3列に並べる) */
 const gridCols = (n: number) => Math.min(3, Math.max(1, n));
@@ -151,10 +213,10 @@ export function expressionChanges(before: Expression[], after: Expression[]): st
 }
 
 /** 表情の区画を3列に並べる */
-function expressionBoxes(n: number): Box1000[] {
+function expressionBoxes(n: number, area: Box1000 = EXPRESSION_AREA): Box1000[] {
   const cols = gridCols(n);
   const rows = Math.ceil(n / cols);
-  const [y0, x0, y1, x1] = EXPRESSION_AREA;
+  const [y0, x0, y1, x1] = area;
   const w = (x1 - x0) / cols;
   const h = (y1 - y0) / rows;
   return Array.from({ length: n }, (_, i) => {
@@ -173,7 +235,7 @@ function pixelBox([y0, x0, y1, x1]: Box1000, width: number, height: number): num
 const USE_EN: Record<ReferenceImage["use"], string> = {
   all: "shows this character. Keep the same face, hairstyle, outfit and colors",
   face: "is a reference for the face and hairstyle only",
-  outfit: "is a reference for the outfit and accessories only",
+  outfit: "is a reference for the outfit and accessories only (it may show the clothes on an invisible body; draw them worn by this character)",
   equipment: "is a reference for the handheld equipment only (weapon, shield or tool). Copy the item's shape, colors and details, not the person or background",
   style: "is a reference for the art style only (line art and coloring). Do not copy its character or content",
 };
@@ -205,14 +267,18 @@ export interface SheetInput {
   style: string;
   appearance: Appearance;
   sheet: SheetOptions;
+  /** シートの構成(省略はいまの構成)。前の構成の版を参照して直すときは、その版の構成にする */
+  layout?: SheetLayout;
+  /** 構成 2 で左下に描かせるプロフィールの文字(profileLines) */
+  text?: string[];
   /** 生成に使う参照画像(順番は ComfyUI に送る順。base があればその後ろ) */
   references: Pick<ReferenceImage, "use">[];
   /** いまのシートを1枚目に参照して直す。changes は変える所(英語)、keys は変わる外見の項目 */
   base?: { changes: string[]; keys?: AppearanceKey[] };
 }
 
-/** MOSS-Image でいまのシートを直すときの指示(公式テンプレートの書き方:Change only … Keep … unchanged.) */
-function mossEditPrompt(input: SheetInput): string {
+/** MOSS-Image でいまのシートを直すときの指示(公式テンプレートの書き方:Change only … Keep … unchanged.)。構成 1 */
+function mossEditPrompt1(input: SheetInput): string {
   const changes = (input.base?.changes ?? []).map(trimDot).filter(Boolean);
   const n = input.references.length;
   const exps = input.sheet.expressions.map((e) => trimDot(e.en)).filter(Boolean);
@@ -249,6 +315,11 @@ function mossEditPrompt(input: SheetInput): string {
 
 /** シートのプロンプトの全文 */
 export function sheetPrompt(input: SheetInput, engine: EngineDef): string {
+  return (input.layout ?? SHEET_LAYOUT) === 1 ? sheetPrompt1(input, engine) : sheetPrompt2(input, engine);
+}
+
+/** 構成 1 のシートのプロンプト */
+function sheetPrompt1(input: SheetInput, engine: EngineDef): string {
   const { appearance: a, sheet } = input;
   const exps = sheet.expressions.filter((e) => e.en.trim());
   const who = sheet.notHuman ? "one and the same non-human character (not a human, draw it exactly as described, no people, no hands holding it)" : "one and the same character";
@@ -265,7 +336,7 @@ export function sheetPrompt(input: SheetInput, engine: EngineDef): string {
     .join(" ");
   // MOSS-Image の Edit LoRA は、変える所だけの短い指示で学習している。シート全体を書くと、
   // 文から描き直してしまい、参照したシートより色が薄くなった
-  if (engine.id === "moss" && input.base) return mossEditPrompt(input);
+  if (engine.id === "moss" && input.base) return mossEditPrompt1(input);
   const summary = [
     referenceLead(input.references, engine, input.base),
     trimDot(input.style) ? `${trimDot(input.style)}.` : "",
@@ -288,38 +359,167 @@ export function sheetPrompt(input: SheetInput, engine: EngineDef): string {
   return JSON.stringify({ summary: { caption: summary }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
 }
 
-/** シートの否定のプロンプト */
-export function sheetNegative(sheet: SheetOptions): string {
-  return [DEFAULT_NEGATIVE, "text, letters, labels, captions", sheet.notHuman ? "person, human, girl, boy, hands, holding" : ""].filter(Boolean).join(", ");
+/** 構成 2 の備考に描く細部(en のあるものだけ) */
+const usedDetails = (sheet: SheetOptions): SheetDetail[] => (sheet.details ?? []).filter((d) => d.en.trim()).slice(0, MAX_DETAILS);
+
+/** 構成 2 の右下の区画:表情と備考の枠 */
+function bottomBoxes(nExp: number, nDetail: number): { exp: Box1000[]; detail: Box1000[] } {
+  const [y0, x0, y1, x1] = L2.bottom;
+  const expArea: Box1000 = nDetail ? [y0, x0, y1, L2.split] : L2.bottom;
+  const h = (y1 - y0) / Math.max(1, nDetail);
+  const detail = Array.from({ length: nDetail }, (_, i) => [Math.round(y0 + i * h + (i ? 4 : 0)), L2.split + 15, Math.round(y0 + (i + 1) * h - (i < nDetail - 1 ? 4 : 0)), x1] as Box1000);
+  return { exp: expressionBoxes(nExp, expArea), detail };
+}
+
+/** 構成 2 の区画の説明(全体の文と、MOSS で直すときの文で使う) */
+function layout2Text(input: SheetInput): { lines: string[]; exps: string[]; details: SheetDetail[] } {
+  const exps = input.sheet.expressions.map((e) => trimDot(e.en)).filter(Boolean);
+  const details = usedDetails(input.sheet);
+  const text = (input.text ?? []).filter((l) => l.trim());
+  const lines = [
+    "Top left: a large head-and-shoulders portrait of the character with a neutral expression, facing the viewer.",
+    text.length ? `Bottom left: a profile text block in clean black Japanese text on white, left-aligned, one item per line, written exactly as follows:\n${text.join("\n")}` : "",
+    "Top right: three full-body standing poses side by side at the same scale and height — front view, side view facing right, back view.",
+    exps.length
+      ? `Bottom right${details.length ? ", left part" : ""}: a grid of ${exps.length} head-and-shoulders close-ups of the same face, each with a different expression, ${expressionLayout(exps)}.`
+      : "",
+    details.length
+      ? `Bottom right, right part: close-up detail drawings of parts to check, stacked from top to bottom, each with a short Japanese caption written below it: ${details.map((d) => `${trimDot(d.en)} (caption: ${d.ja.trim()})`).join("; ")}.`
+      : "",
+  ];
+  return { lines: lines.filter(Boolean), exps, details };
+}
+
+/** MOSS-Image でいまのシートを直すときの指示。構成 2 */
+function mossEditPrompt2(input: SheetInput): string {
+  const changes = (input.base?.changes ?? []).map(trimDot).filter(Boolean);
+  const n = input.references.length;
+  const { exps, details } = layout2Text(input);
+  const layout = [
+    "the large neutral face portrait at the top left",
+    "the profile text block at the bottom left (keep its text exactly unless told to rewrite it)",
+    "the three full-body views at the top right (front, side, back)",
+    exps.length ? `the grid of ${exps.length} face close-ups at the bottom right, each with its own expression (${expressionLayout(exps)})` : "",
+    details.length ? "the captioned detail close-ups at the far bottom right" : "",
+  ].filter(Boolean);
+  const name = (i: number) => `Reference image ${i + 1}`;
+  return [
+    `${name(0)} is the current character design sheet.`,
+    changes.length ? `Change only the following on this character design sheet: ${changes.join("; ")}.` : "Redraw this character design sheet cleanly.",
+    `Keep everything else exactly the same: ${[
+      "the character",
+      "face",
+      "colors",
+      ...(["outfit", "accessories", "equipment"] as const).filter((k) => !input.base?.keys?.includes(k)),
+      "poses",
+      "art style",
+      "white background",
+    ].join(", ")} and the layout of the sheet.`,
+    `The sheet has ${layout.join("; ")}. Keep each section as it is.`,
+    ...input.references.map((r, i) => `${name(i + 1)} ${USE_EN[r.use]}.`),
+    n ? "Do not copy the layout or background of the other reference images." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** 構成 2 のシートのプロンプト */
+function sheetPrompt2(input: SheetInput, engine: EngineDef): string {
+  const { appearance: a, sheet } = input;
+  if (engine.id === "moss" && input.base) return mossEditPrompt2(input);
+  const who = sheet.notHuman ? "one and the same non-human character (not a human, draw it exactly as described, no people, no hands holding it)" : "one and the same character";
+  const { lines, exps, details } = layout2Text(input);
+  const summary = [
+    referenceLead(input.references, engine, input.base),
+    trimDot(input.style) ? `${trimDot(input.style)}.` : "",
+    `Character design reference sheet on a plain white background, showing ${who}, divided into clearly separated sections.`,
+    ...lines,
+    `Character: ${appearanceText(a)}`,
+    "Consistent design, colors and proportions in every view. Clean separation between sections with white space. No borders, no other text than described.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  // 区画の位置を JSON レイアウトで伝えられるのは MOSS-Image だけ(参照するときは Edit 用の入力なので使わない)
+  if (engine.id !== "moss" || input.references.length || input.base) return summary;
+  const [w, h] = engine.drawSize(...SHEET_SIZE);
+  const item = (box: Box1000, caption: string, label = "character") => ({ label, caption, bbox: pixelBox(box, w, h) });
+  const boxes = bottomBoxes(exps.length, details.length);
+  const text = (input.text ?? []).filter((l) => l.trim());
+  const items = [
+    item(L2.face, "Large head-and-shoulders portrait of the character with a neutral expression, facing the viewer."),
+    // 文字の枠。「」で囲むと、かぎかっこまで描かれた
+    ...(text.length ? [item(L2.text, `Black Japanese text on white, left-aligned, one item per line, exactly: ${text.join(" / ")}`, "text")] : []),
+    ...L2.views.map((v) => item(v.box, `The character, ${v.en}.`)),
+    ...boxes.exp.map((box, i) => item(box, `Head-and-shoulders close-up of the same character with this expression only: ${exps[i]}.`)),
+    ...boxes.detail.map((box, i) => item(box, `${trimDot(details[i].en)}, with the short Japanese caption ${details[i].ja.trim()} written below it.`, "object")),
+  ];
+  return JSON.stringify({ summary: { caption: summary }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
+}
+
+/** 編集で備考の細部を変えたときに伝える英語 */
+export function detailChanges(before: SheetDetail[] | undefined, after: SheetDetail[] | undefined): string[] {
+  const norm = (l: SheetDetail[] | undefined) => (l ?? []).filter((d) => d.en.trim()).map((d) => `${trimDot(d.en)} (caption: ${d.ja.trim()})`);
+  const b = norm(before);
+  const a = norm(after);
+  if (JSON.stringify(a) === JSON.stringify(b)) return [];
+  return [a.length ? `the captioned detail close-ups now show, from top to bottom: ${a.join("; ")}` : "remove the detail close-ups"];
+}
+
+/** 編集でプロフィールの文字を変えたときに伝える英語 */
+export function textChanges(before: string[] | undefined, after: string[] | undefined): string[] {
+  const a = (after ?? []).filter((l) => l.trim());
+  if (JSON.stringify(a) === JSON.stringify((before ?? []).filter((l) => l.trim()))) return [];
+  return [`rewrite the profile text block at the bottom left to exactly these lines: ${a.join(" / ")}`];
+}
+
+/** シートの否定のプロンプト。構成 2 は文字を描かせるので、文字を消す語は入れない */
+export function sheetNegative(sheet: SheetOptions, layout: SheetLayout = SHEET_LAYOUT): string {
+  return [DEFAULT_NEGATIVE, layout === 1 ? "text, letters, labels, captions" : "", sheet.notHuman ? "person, human, girl, boy, hands, holding" : ""].filter(Boolean).join(", ");
 }
 
 // ---------------------------------------------------------------- 衣装だけの画像
 
-/** 衣装の見本の画像の仕上がりの大きさ(4:3) */
-export const OUTFIT_IMAGE_SIZE: [number, number] = [1536, 1152];
+/** 衣装の見本の画像の仕上がりの大きさ(シートと同じ 3:2。正面・横・背面を横に並べる) */
+export const OUTFIT_IMAGE_SIZE: [number, number] = [2304, 1536];
+
+/** 衣装の三面図の区画 */
+const OUTFIT_VIEWS: { box: Box1000; en: string }[] = [
+  { box: [30, 20, 970, 330], en: "front view" },
+  { box: [30, 345, 970, 655], en: "side view facing right" },
+  { box: [30, 670, 970, 980], en: "back view" },
+];
+
+/** 透明人間が着ている描き方。肌の見える所は白い背景にする(書かないと、肌色の足が描かれることがあった) */
+const INVISIBLE_WEARER =
+  "worn by an invisible person (ghost mannequin style): the clothes keep the 3D shape of a standing body, hollow inside, with no visible head, face, neck, arms, hands, legs or skin; empty openings at the collar, sleeves and hems. Wherever skin would show there is only empty white background, not skin; shoes and socks stand on their own in the shape of invisible feet";
 
 /**
- * 衣装の説明から、衣装の見本の画像(人が着ていない衣装と小物を、白地に並べた絵)を描くプロンプト。
- * シートの衣装・小物の区画と同じ描き方にする(この描き方で、着せるときの参照画像として使いやすかった)
+ * 衣装の説明から、衣装の見本の画像を描くプロンプト。
+ * 透明人間が着ている形で、正面・横・背面の三面図にする(身に着ける小物も、着けた位置に描く)
  */
 export function outfitImagePrompt(o: Pick<Appearance, "outfit" | "accessories">, style: string, engine: EngineDef): string {
-  const parts = detailParts(o, false, [40, 30, 960, 970]);
+  const outfit = trimDot(o.outfit.en);
+  const acc = trimDot(o.accessories.en);
   const summary = [
     trimDot(style) ? `${trimDot(style)}.` : "",
-    `Costume design reference on a plain white background, without any person: ${parts.map((p) => p.summary).join(", and ")}.`,
-    "Front view, every item drawn whole, uncropped and clearly separated with white space. No person, no mannequin, no body, no hands, no text, no labels, no borders.",
+    `Costume design reference sheet on a plain white background: one outfit shown three times side by side at the same scale — front view, side view facing right, back view — ${INVISIBLE_WEARER}.`,
+    outfit ? `Outfit: ${outfit}.` : "",
+    acc ? `Worn accessories, drawn in place where they are worn on the invisible body: ${acc}.` : "",
+    "The whole outfit from collar to shoes in every view, uncropped, with the same design and colors in all three views. No person, no body, no skin, no mannequin stand, no text, no labels, no borders.",
   ]
     .filter(Boolean)
     .join("\n");
   // 区画の位置を JSON レイアウトで伝えられるのは MOSS-Image だけ
   if (engine.id !== "moss") return summary;
   const [w, h] = engine.drawSize(...OUTFIT_IMAGE_SIZE);
-  const items = parts.map((p) => ({ label: "object", caption: `${p.caption} No people.`, bbox: pixelBox(p.box, w, h) }));
+  const items = OUTFIT_VIEWS.map((v) => ({ label: "object", caption: `The outfit, ${v.en}, ${INVISIBLE_WEARER}. No person.`, bbox: pixelBox(v.box, w, h) }));
   return JSON.stringify({ summary: { caption: summary }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
 }
 
 /** 衣装の見本の画像の否定のプロンプト */
-export const outfitImageNegative = () => [DEFAULT_NEGATIVE, "person, human, girl, boy, mannequin, body, face, hands, text, letters, labels"].join(", ");
+export const outfitImageNegative = () =>
+  [DEFAULT_NEGATIVE, "person, human, girl, boy, face, head, skin, hands, arms, legs, thighs, knees, bare legs, mannequin stand, text, letters, labels"].join(", ");
 
 // ---------------------------------------------------------------- 装備品だけの画像
 

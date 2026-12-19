@@ -11,8 +11,8 @@ use tauri_plugin_opener::OpenerExt;
 /// 画像として保存できるファイルの置き場所(キャラクターのフォルダーの中)
 const FILE_DIRS: [&str; 2] = ["sheets", "refs"];
 const FILE_EXTS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
-/** ライブラリの中の置き場所。characters はキャラクター、outfits は登録した衣装、equipment は登録した装備品 */
-const KINDS: [&str; 3] = ["characters", "outfits", "equipment"];
+/** ライブラリの中の置き場所。characters はキャラクター、outfits は登録した衣装、equipment は登録した装備品、backgrounds は登録した背景、artworks は作品 */
+const KINDS: [&str; 5] = ["characters", "outfits", "equipment", "backgrounds", "artworks"];
 
 fn err<E: ToString>(e: E) -> String {
     e.to_string()
@@ -208,6 +208,8 @@ fn move_to_trash(library: &Path, kind: &str, id: &str) -> Result<(), String> {
     let prefix = match kind {
         "outfits" => "outfit-",
         "equipment" => "equipment-",
+        "backgrounds" => "background-",
+        "artworks" => "artwork-",
         _ => "",
     };
     fs::rename(&dir, trash.join(format!("{prefix}{id}-{stamp}"))).map_err(err)
@@ -273,6 +275,50 @@ fn save_equipment(app: AppHandle, equipment: Value) -> Result<(), String> {
 fn delete_equipment(app: AppHandle, id: String) -> Result<(), String> {
     entry_dir(&app, "equipment", &id)?;
     move_to_trash(&library_dir(&app)?, "equipment", &id)
+}
+
+/// 登録した背景の一覧(backgrounds/<id>/background.json の中身。新しい順)
+#[tauri::command]
+fn list_backgrounds(app: AppHandle) -> Result<Vec<Value>, String> {
+    list_entries_in(&library_dir(&app)?, "backgrounds", "background.json")
+}
+
+#[tauri::command]
+fn save_background(app: AppHandle, background: Value) -> Result<(), String> {
+    save_entry(&app, "backgrounds", "background.json", &background)
+}
+
+/// 消した背景も .trash に移す
+#[tauri::command]
+fn delete_background(app: AppHandle, id: String) -> Result<(), String> {
+    entry_dir(&app, "backgrounds", &id)?;
+    move_to_trash(&library_dir(&app)?, "backgrounds", &id)
+}
+
+/// 作品の一覧(artworks/<id>/artwork.json の中身。新しい順)
+#[tauri::command]
+fn list_artworks(app: AppHandle) -> Result<Vec<Value>, String> {
+    list_entries_in(&library_dir(&app)?, "artworks", "artwork.json")
+}
+
+#[tauri::command]
+fn save_artwork(app: AppHandle, artwork: Value) -> Result<(), String> {
+    save_entry(&app, "artworks", "artwork.json", &artwork)
+}
+
+/// 消した作品も .trash に移す
+#[tauri::command]
+fn delete_artwork(app: AppHandle, id: String) -> Result<(), String> {
+    entry_dir(&app, "artworks", &id)?;
+    move_to_trash(&library_dir(&app)?, "artworks", &id)
+}
+
+/// ライブラリの画像を、選んだ場所に写す(投稿用に書き出す)
+#[tauri::command]
+fn export_image(app: AppHandle, id: String, file: String, kind: Option<String>, path: String) -> Result<(), String> {
+    let src = file_path(&app, kind.as_deref().unwrap_or("characters"), &id, &file)?;
+    fs::copy(src, path).map_err(err)?;
+    Ok(())
 }
 
 /// 画像の中身をそのまま受け取る(id と file はヘッダーで渡す)
@@ -513,7 +559,14 @@ pub fn run() {
             delete_outfit,
             list_equipment,
             save_equipment,
-            delete_equipment
+            delete_equipment,
+            list_backgrounds,
+            save_background,
+            delete_background,
+            list_artworks,
+            save_artwork,
+            delete_artwork,
+            export_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running Euros");
@@ -603,6 +656,12 @@ mod tests {
         assert_eq!(list_entries_in(&lib, "equipment", "equipment.json").unwrap()[0]["id"], json!("e1"));
         move_to_trash(&lib, "equipment", "e1").unwrap();
         assert!(fs::read_dir(lib.join(".trash")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("equipment-e1-")));
+        let dir = lib.join("backgrounds/b1");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("background.json"), json!({ "id": "b1", "updatedAt": "2026-03-01" }).to_string()).unwrap();
+        assert_eq!(list_entries_in(&lib, "backgrounds", "background.json").unwrap()[0]["id"], json!("b1"));
+        move_to_trash(&lib, "backgrounds", "b1").unwrap();
+        assert!(fs::read_dir(lib.join(".trash")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("background-b1-")));
     }
 
     #[test]

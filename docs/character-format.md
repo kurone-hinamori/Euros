@@ -18,12 +18,20 @@ Euros が保存するキャラクターの形です。Notos など、ほかの�
   outfits/
     <衣装の id>/
       outfit.json               … 登録した衣装(下の「衣装」を参照)
-      refs/<画像の id>.<拡張子>  … 衣装の見本の画像
+      refs/<画像の id>.<拡張子>  … 衣装の見本の画像(Euros 0.6 から、作った画像は透明人間が着た正面・横・背面の三面図)
   equipment/
     <装備品の id>/
       equipment.json            … 登録した装備品(下の「装備品」を参照)
       refs/<画像の id>.<拡張子>  … 装備品の見本の画像
-  .trash/                       … 削除したキャラクター・衣装・装備品(読む側は無視する)
+  backgrounds/
+    <背景の id>/
+      background.json           … 登録した背景(下の「背景」を参照)
+      refs/<画像の id>.<拡張子>  … 背景の画像
+  artworks/
+    <作品の id>/
+      artwork.json              … 作品の構成と、作った画像の記録(下の「作品」を参照)
+      sheets/<画像の id>.png     … 作った画像
+  .trash/                       … 削除したキャラクター・衣装・装備品・背景・作品(読む側は無視する)
 ```
 
 ライブラリの場所:
@@ -71,7 +79,10 @@ refs/<参照画像の id>.<拡張子>
 
 `revisions` から `id` が `currentRevision` の版を探し、その `image`(例:`sheets/r1a2b3.png`)を読みます。`currentRevision` がないときや、版に `image` がないときは、シートはありません。
 
-シートは 2304×1536 の PNG です。左半分に正面・横・背面の全身、右上に表情一覧、右下に衣装・小物・装備品の詳細を描きます(区画の位置は決まっていません)。
+シートは 2304×1536 の PNG です。描き方は版の `layout` で分かります(区画の位置は目安で、決まってはいません)。
+
+- `layout` が `2`(Euros 0.6 から):左上にノーマル顔のアップ、左下にプロフィールの文字(版の `sheetText`)、右上に正面・横・背面の全身、右下に表情一覧と備考(確かめたい細部の拡大図と短い説明)。衣装・小物・装備品だけの絵はありません。
+- `layout` がない、または `1`(Euros 0.5 まで):左半分に正面・横・背面の全身、右上に表情一覧、右下に衣装・小物・装備品の詳細。文字はありません。
 
 ### Profile
 
@@ -81,6 +92,7 @@ Notos の CharacterSheet と同じ名前の項目は、同じ意味です。ど�
 |---|---|
 | `name` / `reading` | 名前と読み |
 | `age` / `gender` / `role` | 年齢・性別・立場 |
+| `species` | 種族(例:`人間`)。Euros 0.6 で足しました。前のファイルにはありません |
 | `personality` / `speech` | 性格・話し方 |
 | `background` / `notes` | 経歴・メモ |
 
@@ -111,10 +123,11 @@ Notos の CharacterSheet と同じ名前の項目は、同じ意味です。ど�
 |---|---|
 | `expressions` | 表情一覧に並べる表情。`{ "ja": 名前, "en": 生成に使う説明 }` の配列 |
 | `notHuman` | 人ではないキャラクター(ロボット・動物・物など) |
+| `details` | 備考に拡大して描く細部。`{ "ja": シートに添える短い説明, "en": 描くもの }` の配列(4つまで)。Euros 0.6 で足しました。省略できます |
 
 ### Figure(3D の目安)
 
-Boreas などが、3D の素体や形の目安を作るための数値です。Euros 0.4 で足しました。`figure` そのものも、中の項目も、すべて省略できます。シートの生成には使いません。
+Boreas などが、3D の素体や形の目安を作るための数値です。Euros 0.4 で足しました。`figure` そのものも、中の項目も、すべて省略できます。Euros 0.6 からは、身長とバスト・ウエスト・ヒップ(女性のとき)をシートのプロフィールの文字にも書きます。
 
 - 数はすべて、0 より大きい有限の数です。単位は項目ごとに決まっています(人物の身長は cm、人ではない登場人物の大きさは m)。
 - 文章の説明(`appearance.height` / `appearance.body`)はそのまま残ります。数がないときは、文章から推定してください。
@@ -127,6 +140,8 @@ Boreas などが、3D の素体や形の目安を作るための数値です。E
 | `heightCm` | number? | 身長(cm、1000 まで) |
 | `build` | string? | 体型。`slim`(細身)/ `standard`(標準)/ `sturdy`(がっしり) |
 | `heads` | number? | 頭身(1〜12。例 `6.5`) |
+| `bustTopCm` / `bustUnderCm` | number? | バストのトップ・アンダー(cm、500 まで)。Euros 0.6 で足しました |
+| `waistCm` / `hipCm` | number? | ウエスト・ヒップ(cm、500 まで)。Euros 0.6 で足しました |
 
 人ではない登場人物(`sheet.notHuman` が `true`)で使う項目:
 
@@ -180,6 +195,8 @@ Boreas などが、3D の素体や形の目安を作るための数値です。E
 | `references` | 参照した画像の id。元のシートは `sheet:<版の id>` |
 | `boxes` | 描き直した範囲。0〜1000 の `[上, 左, 下, 右]` の配列 |
 | `workflow` | ComfyUI に送ったワークフロー(API 形式) |
+| `layout` | シートの構成。`2`(顔のアップ・プロフィールの文字・備考がある)。ないのは Euros 0.5 までの版で、`1` として扱います |
+| `sheetText` | `layout` が `2` の版で、シートに描かせたプロフィールの文字(1行ずつの配列) |
 | `image` | できた画像(`sheets/<id>.png`)。失敗した版にはない |
 
 ## 例
@@ -191,7 +208,7 @@ Boreas などが、3D の素体や形の目安を作るための数値です。E
   "id": "3f9c1a7b2e4d4c8a9b10",
   "createdAt": "2026-11-21T09:30:00.000Z",
   "updatedAt": "2026-11-21T09:45:12.000Z",
-  "profile": { "name": "時任しずく", "reading": "ときとう しずく", "age": "17", "gender": "女性", "role": "高校生", "personality": "物静かだが芯が強い", "speech": "", "background": "", "notes": "" },
+  "profile": { "name": "時任しずく", "reading": "ときとう しずく", "age": "17", "gender": "女性", "species": "人間", "role": "高校生", "personality": "物静かだが芯が強い", "speech": "", "background": "", "notes": "" },
   "sourceJa": "17歳の女子高生。黒髪のロングヘアで前髪ぱっつん。…",
   "style": "Japanese anime style, clean thin line art, flat cel shading, soft natural colors",
   "appearance": {
@@ -297,3 +314,79 @@ Euros 0.3 から、武器・盾・杖など手に持つ物を登録して、キ�
 "form": "rod",
 "size": { "length": 84, "diameter": 2.5, "tipDiameter": 6.5 }
 ```
+
+## 背景(background.json)
+
+Euros 0.6 から、人のいない場所の絵(教室・森・酒場など)を登録して使い回せます。背景は `backgrounds/<id>/background.json` に置きます。形の版は `schemaVersion`(いまは 1)で、ほかの形とは別に数えます。
+
+| 項目 | 説明 |
+|---|---|
+| `schemaVersion` / `app` / `id` / `createdAt` / `updatedAt` | キャラクターと同じ |
+| `name` | 名前 |
+| `category` | `outdoor`(屋外)/ `indoor`(屋内)/ `other`(その他) |
+| `timeOfDay` | `any`(決めない)/ `morning`(朝)/ `day`(昼)/ `evening`(夕方)/ `night`(夜) |
+| `description` | 場所の説明 `{ ja, en }`。`en` は生成に使う英語で、人物は書かない |
+| `image` | 画像(`refs/<画像の id>.png` など)。ないこともある |
+| `aspect` | 画像の向き。`landscape`(横長 16:9、2048×1152)/ `portrait`(縦長 9:16、1152×2048)/ `square`(正方形、1536×1536) |
+| `basedOn` | 元にした背景の id(「これを元に新しく登録」で作ったとき)。省略できます |
+
+```json
+{
+  "schemaVersion": 1,
+  "app": "Euros",
+  "id": "1a2b3c4d5e6f70819203",
+  "createdAt": "2026-12-20T10:00:00.000Z",
+  "updatedAt": "2026-12-20T10:00:00.000Z",
+  "name": "放課後の教室",
+  "category": "indoor",
+  "timeOfDay": "evening",
+  "aspect": "landscape",
+  "description": { "ja": "夕日が差し込む放課後の教室。窓際の机、黒板、揺れるカーテン", "en": "An empty high school classroom after school, golden sunset light through large windows, white curtains, wooden desks in rows, a green chalkboard" },
+  "image": "refs/4d5e6f708192a3b4c5d6.png"
+}
+```
+
+## 作品(artwork.json)
+
+Euros 0.6 から、登録したキャラクター・衣装・背景を組み合わせて、Pixiv や X に載せる絵を描けます。作品は `artworks/<id>/artwork.json` に置きます。形の版は `schemaVersion`(いまは 1)です。
+
+| 項目 | 説明 |
+|---|---|
+| `schemaVersion` / `app` / `id` / `createdAt` / `updatedAt` | キャラクターと同じ |
+| `title` | 作品のタイトル |
+| `aspect` | 画像の向き。`portrait23`(1024×1536。新しく作るときの既定)/ `landscape`(2048×1152)/ `landscape43`(2048×1536)/ `portrait`(1152×2048)/ `portrait34`(1536×2048)/ `square`(1536×1536) |
+| `nsfw` | NSFW。false なら一般向けにする(否定のプロンプトに nsfw, nude, explicit を足し、訳すときに表現を和らげる) |
+| `enhance` | MOSS-Image のエンハンサーで、場面・背景の説明を詳しくする |
+| `style` | 画風(英語) |
+| `scene` | 場面の全体の説明。ArtText |
+| `background` | 背景。`id`(登録した背景)か `text`(文章の場所。ArtText)。`timeOfDay` は背景と同じ値で、`any` なら登録した背景の時間帯のまま |
+| `boxes` | 枠の配列(後ろほど手前に描く)。下の ArtBox |
+| `images` | 作った画像の記録(新しい順)。下の ArtImage |
+| `basedOn` | 複製の元にした作品の id。省略できます |
+
+ArtText は `{ "ja": 日本語, "en": 生成に使う英語, "from": en を訳したときの ja }` です。
+
+ArtBox:
+
+| 項目 | 説明 |
+|---|---|
+| `id` | 枠の id |
+| `kind` | `character`(人物)/ `object`(物)/ `text`(文字) |
+| `bbox` | 位置。0〜1000 の `[上, 左, 下, 右]` |
+| `character` | 人物の枠:`id`(登録したキャラクター)と `name`(選んだときの名前)か、`text`(文章の人物。ArtText) |
+| `outfit` | 人物の枠の衣装:`id`(登録した衣装)と `name` か、`text`(ArtText)。ないときはキャラクターの衣装のまま |
+| `action` | ArtText。人物はしていること・ポーズ・表情、物は描く物、文字は文字の見た目 |
+| `text` | 文字の枠に描く文字 |
+
+ArtImage:
+
+| 項目 | 説明 |
+|---|---|
+| `id` / `file` | 画像の id と、ファイル(`sheets/<id>.png`) |
+| `createdAt` / `seed` / `engine` / `width` / `height` | 作った日時・seed・モデル・大きさ |
+| `prompt` / `negative` | 使ったプロンプトの全文 |
+| `cast` | 描いたときの配役(人物の枠の順に「名前(衣装の名前)」) |
+| `nsfw` | 描いたときの NSFW |
+| `enhanced` | エンハンサーが書き直した全体の説明(使ったときだけ) |
+
+キャラクターは、描くときの `appearance`(英語)を枠の説明に入れて描きます(装備品は入れません)。作品にはキャラクターや衣装の id だけが残るので、あとでキャラクターを直すと、次に描く絵から変わります。

@@ -12,6 +12,8 @@ import { EditCharacter } from "./components/EditCharacter";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OutfitList } from "./components/OutfitList";
 import { EquipmentList } from "./components/EquipmentList";
+import { BackgroundList } from "./components/BackgroundList";
+import { ArtworkList } from "./components/ArtworkList";
 import { confirmLeave } from "./lib/leaveGuard";
 
 export type View =
@@ -21,6 +23,8 @@ export type View =
   | { kind: "edit"; id: string }
   | { kind: "outfits" }
   | { kind: "equipment" }
+  | { kind: "backgrounds" }
+  | { kind: "artworks" }
   | { kind: "settings" };
 
 export default function App() {
@@ -62,6 +66,7 @@ export default function App() {
     <div className="app">
       <aside className="side">
         <div className="brand">EUROS</div>
+        {nav("作品", { kind: "artworks" }, view.kind === "artworks")}
         {nav(
           "キャラクター",
           { kind: "list" },
@@ -72,6 +77,7 @@ export default function App() {
         )}
         {nav("衣装", { kind: "outfits" }, view.kind === "outfits")}
         {nav("装備品", { kind: "equipment" }, view.kind === "equipment")}
+        {nav("背景", { kind: "backgrounds" }, view.kind === "backgrounds")}
         <div className="spacer" />
         {nav("設定", { kind: "settings" }, view.kind === "settings")}
         {version && <div className="version">v{version}</div>}
@@ -116,6 +122,10 @@ export default function App() {
               <OutfitList settings={settings} />
             ) : view.kind === "equipment" ? (
               <EquipmentList settings={settings} />
+            ) : view.kind === "artworks" ? (
+              <ArtworkList settings={settings} />
+            ) : view.kind === "backgrounds" ? (
+              <BackgroundList settings={settings} />
             ) : (
               <SettingsView settings={settings} onChange={changeSettings} />
             )}

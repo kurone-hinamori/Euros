@@ -1,30 +1,32 @@
 import { useEffect, useState } from "react";
 import type { Box1000, Character, Revision } from "../types";
 import { createOutfit, cropImage, outfitNameOf } from "../lib/outfits";
-import { SHEET_REGIONS } from "../lib/sheet";
+import { sheetRegions } from "../lib/sheet";
 import { loadFile } from "../lib/storage";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const region = (label: string) => SHEET_REGIONS.find((r) => r.label === label)!.box;
-
-/** 見本の画像にする、シートの区画 */
-const CROPS: { key: string; label: string; box?: Box1000 }[] = [
-  { key: "detail", label: "衣装・小物の区画(人が着ていない絵)", box: region("衣装・小物") },
-  { key: "front", label: "正面の立ち姿", box: region("正面") },
-  { key: "none", label: "画像なし(説明だけ)" },
-];
+/** 見本の画像にする、シートの区画。構成 2 のシートには衣装だけの絵がないので、正面の立ち姿から切り出す */
+function cropsOf(layout: Revision["layout"]): { key: string; label: string; box?: Box1000 }[] {
+  const region = (label: string) => sheetRegions(layout).find((r) => r.label === label)!.box;
+  return [
+    ...(layout === 2 ? [] : [{ key: "detail", label: "衣装・小物の区画(人が着ていない絵)", box: region("衣装・小物") }]),
+    { key: "front", label: "正面の立ち姿", box: region("正面") },
+    { key: "none", label: "画像なし(説明だけ)" },
+  ];
+}
 
 /** キャラクターのシートから、衣装を登録する */
 export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (name: string) => void; onClose: () => void }) {
   const { ch, rev } = props;
   const [name, setName] = useState(outfitNameOf(ch));
-  const [crop, setCrop] = useState(CROPS[0].key);
+  const crops = cropsOf(rev.layout);
+  const [crop, setCrop] = useState(crops[0].key);
   const [png, setPng] = useState<Uint8Array | null>(null);
   const [url, setUrl] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const box = CROPS.find((c) => c.key === crop)?.box;
+  const box = crops.find((c) => c.key === crop)?.box;
   const a = rev.appearance;
 
   // 選んだ区画を切り出して見せる
@@ -82,7 +84,7 @@ export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (n
           </label>
           <div className="field">
             <span>見本の画像</span>
-            {CROPS.map((c) => (
+            {crops.map((c) => (
               <label key={c.key} className="check">
                 <input type="radio" name="crop" disabled={saving} checked={crop === c.key} onChange={() => setCrop(c.key)} />
                 {c.label}

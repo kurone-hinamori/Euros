@@ -10,6 +10,8 @@ export interface Profile {
   reading: string;
   age: string;
   gender: string;
+  /** 種族(人間・エルフなど)。v0.6.0 で足した項目なので、前のファイルにはない(読むときに空で補う) */
+  species: string;
   role: string;
   personality: string;
   speech: string;
@@ -102,6 +104,10 @@ export interface Revision {
   workflow?: unknown;
   /** できた画像(sheets/<id>.png)。生成に失敗した版にはない */
   image?: string;
+  /** シートの構成(SheetLayout)。ないのは v0.5 までの版で、1 として扱う */
+  layout?: SheetLayout;
+  /** シートに描かせたプロフィールの文字(構成 2 の版だけ。1行ずつ) */
+  sheetText?: string[];
 }
 
 export interface Character {
@@ -173,6 +179,11 @@ export interface Figure {
   build?: Build;
   /** 頭身 */
   heads?: number;
+  /** バスト(トップ・アンダー)・ウエスト・ヒップ(cm)。シートのプロフィールに書く(女性のとき)。v0.6.0 で足した */
+  bustTopCm?: number;
+  bustUnderCm?: number;
+  waistCm?: number;
+  hipCm?: number;
   /** 人ではない登場人物の形と大きさ */
   body?: BodyShape;
 }
@@ -255,6 +266,148 @@ export interface Equipment {
   size?: EquipmentSize;
 }
 
+/** 背景の場所の種類 */
+export type BackgroundCategory = "outdoor" | "indoor" | "other";
+export const BACKGROUND_CATEGORIES: BackgroundCategory[] = ["outdoor", "indoor", "other"];
+export const BACKGROUND_CATEGORY_LABEL: Record<BackgroundCategory, string> = { outdoor: "屋外", indoor: "屋内", other: "その他" };
+
+/** 背景の時間帯(any は決めない) */
+export type TimeOfDay = "any" | "morning" | "day" | "evening" | "night";
+export const TIMES_OF_DAY: TimeOfDay[] = ["any", "morning", "day", "evening", "night"];
+export const TIME_OF_DAY_LABEL: Record<TimeOfDay, string> = { any: "決めない", morning: "朝", day: "昼", evening: "夕方", night: "夜" };
+
+/** 背景の画像の向き */
+export type BackgroundAspect = "landscape" | "portrait" | "square";
+export const BACKGROUND_ASPECTS: BackgroundAspect[] = ["landscape", "portrait", "square"];
+export const BACKGROUND_ASPECT_LABEL: Record<BackgroundAspect, string> = { landscape: "横長(16:9)", portrait: "縦長(9:16)", square: "正方形" };
+
+export const BACKGROUND_SCHEMA_VERSION = 1;
+
+/** 登録した背景(backgrounds/<id>/background.json)。v0.6.0 で足した */
+export interface Background {
+  schemaVersion: number;
+  app: "Euros";
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  name: string;
+  category: BackgroundCategory;
+  timeOfDay: TimeOfDay;
+  /** 場所の説明(ja は入力、en は生成に使う英語) */
+  description: AppearanceField;
+  /** 画像(refs/<id>.png など)。ないこともある */
+  image?: string;
+  /** 画像の向き(作ったときのもの) */
+  aspect: BackgroundAspect;
+  /** 元にした背景(「これを元に新しく登録」で作ったとき) */
+  basedOn?: string;
+}
+
+// ---------------------------------------------------------------- 作品(v0.6.0 で足した)
+
+/** 作品の画像の向きと大きさ */
+export type ArtAspect = "portrait23" | "landscape" | "landscape43" | "portrait" | "portrait34" | "square";
+export const ART_ASPECTS: ArtAspect[] = ["portrait23", "portrait34", "portrait", "square", "landscape43", "landscape"];
+export const ART_ASPECT_LABEL: Record<ArtAspect, string> = {
+  portrait23: "縦長 2:3",
+  landscape: "横長 16:9",
+  landscape43: "横長 4:3",
+  portrait: "縦長 9:16",
+  portrait34: "縦長 3:4",
+  square: "正方形",
+};
+export const ART_SIZE: Record<ArtAspect, [number, number]> = {
+  portrait23: [1024, 1536],
+  landscape: [2048, 1152],
+  landscape43: [2048, 1536],
+  portrait: [1152, 2048],
+  portrait34: [1536, 2048],
+  square: [1536, 1536],
+};
+
+/** 日本語で書き、英語に訳して使う文。from は en を訳したときの ja(日本語を直したかを見分ける) */
+export interface ArtText {
+  ja: string;
+  en: string;
+  from: string;
+}
+
+/** 登録したものを選ぶか、文章で書く(どちらもなければ、使わない) */
+export interface ArtSource {
+  /** 登録したもの(キャラクター・衣装・背景)の id */
+  id?: string;
+  /** 登録したものの名前(画面に出すため。選んだときのもの) */
+  name?: string;
+  /** 文章で書いたとき */
+  text?: ArtText;
+}
+
+/** 作品の中の枠。位置は 0〜1000 の [上, 左, 下, 右] */
+export interface ArtBox {
+  id: string;
+  /** character: 人物、object: 物、text: 文字 */
+  kind: "character" | "object" | "text";
+  bbox: Box1000;
+  /** 人物:登録したキャラクターか、文章で書いた人物 */
+  character?: ArtSource;
+  /** 人物の衣装。ないときはキャラクターの衣装のまま */
+  outfit?: ArtSource;
+  /** 人物:していること・ポーズ・表情、物:何を描くか、文字:文字の見た目 */
+  action: ArtText;
+  /** 文字の枠に描く文字 */
+  text?: string;
+}
+
+/** 作品で作った画像 */
+export interface ArtImage {
+  id: string;
+  /** sheets/<id>.png */
+  file: string;
+  createdAt: string;
+  seed: number;
+  engine: ImageEngine;
+  width: number;
+  height: number;
+  prompt: string;
+  negative: string;
+  /** 描いたときの配役(枠の番号順に、人物の名前と衣装の名前) */
+  cast: string[];
+  /** 描いたときの NSFW */
+  nsfw: boolean;
+  /** エンハンサーが書き直した全体の説明(使ったとき) */
+  enhanced?: string;
+}
+
+export const ARTWORK_SCHEMA_VERSION = 1;
+
+/** 作品(artworks/<id>/artwork.json)。この背景で、このキャラが、この衣装で、こんなことをしている、を枠で組み立てる */
+export interface Artwork {
+  schemaVersion: number;
+  app: "Euros";
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  /** 作品のタイトル */
+  title: string;
+  aspect: ArtAspect;
+  /** NSFW。false なら一般向けにする(否定のプロンプトに nsfw などを足し、訳すときに表現を和らげる) */
+  nsfw: boolean;
+  /** MOSS-Image のエンハンサーで、場面の全体の説明を詳しくする */
+  enhance: boolean;
+  /** 画風(英語) */
+  style: string;
+  /** 場面の全体の説明 */
+  scene: ArtText;
+  /** 背景。登録した背景か、文章で書いた場所 */
+  background: ArtSource & { timeOfDay: TimeOfDay };
+  /** 枠(後ろほど手前に描く) */
+  boxes: ArtBox[];
+  /** 作った画像(新しい順) */
+  images: ArtImage[];
+  /** 元にした作品(「複製」で作ったとき) */
+  basedOn?: string;
+}
+
 /** 表情の1つ(ja は画面に出す名前、en は生成に使う説明) */
 export interface Expression {
   ja: string;
@@ -267,7 +420,23 @@ export interface SheetOptions {
   expressions: Expression[];
   /** 人ではない(ロボット・動物・物など)。人の姿にされないようにする */
   notHuman: boolean;
+  /** 備考に拡大して描く、確かめたい細部(ja はシートに添える短い説明、en は描くもの)。v0.6.0 で足した */
+  details?: SheetDetail[];
 }
+
+/** 備考に描く細部の1つ */
+export interface SheetDetail {
+  ja: string;
+  en: string;
+}
+
+/**
+ * シートの構成。
+ * 1:左に正面・横・背面、右上に表情、右下に衣装・小物・装備品(v0.5 まで)
+ * 2:左上に顔、左下にプロフィールの文字、右上に正面・横・背面、右下に表情と備考(v0.6.0 から)
+ */
+export type SheetLayout = 1 | 2;
+export const SHEET_LAYOUT: SheetLayout = 2;
 
 /** 一覧に出す分(Rust の summarize と同じ形) */
 export interface CharacterSummary {

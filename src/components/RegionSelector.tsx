@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
-import type { Box1000 } from "../types";
-import { SHEET_REGIONS } from "../lib/sheet";
+import type { Box1000, SheetLayout } from "../types";
+import { sheetRegions } from "../lib/sheet";
 
 const clamp = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
 
 /** 描き直す範囲を、シートの上でドラッグして選ぶ(0〜1000 の [上, 左, 下, 右]) */
-export function RegionSelector(props: { src?: string; boxes: Box1000[]; onChange: (boxes: Box1000[]) => void; disabled?: boolean }) {
+export function RegionSelector(props: { src?: string; layout?: SheetLayout; boxes: Box1000[]; onChange: (boxes: Box1000[]) => void; disabled?: boolean }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ x: number; y: number; x2: number; y2: number } | null>(null);
 
@@ -28,7 +28,7 @@ export function RegionSelector(props: { src?: string; boxes: Box1000[]; onChange
     <div>
       <div className="row">
         <span className="muted small-text">シートの上をドラッグして範囲を選ぶか、区画を選びます:</span>
-        {SHEET_REGIONS.map((r) => (
+        {sheetRegions(props.layout).map((r) => (
           <button key={r.label} className="small" disabled={props.disabled} onClick={() => props.onChange([...props.boxes, r.box])}>
             {r.label}
           </button>

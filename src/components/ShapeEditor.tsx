@@ -25,7 +25,7 @@ export function FigureEditor(props: { figure: Figure; notHuman: boolean; disable
   return (
     <div>
       <p className="muted small-text" style={{ marginTop: 0 }}>
-        Boreas(3D の下絵)で使う大きさの目安です。シートの生成には使いません。分からなければ空のままにしてください。
+        身長とバスト・ウエスト・ヒップは、シートのプロフィールの文字に書きます(バスト・ウエスト・ヒップは性別が女性のときだけ)。Boreas(3D の下絵)でも大きさの目安に使います。分からなければ空のままにしてください。
       </p>
       {!props.notHuman ? (
         <div className="shape-row">
@@ -42,6 +42,10 @@ export function FigureEditor(props: { figure: Figure; notHuman: boolean; disable
             </select>
           </label>
           <NumberField label="頭身" unit="頭" step="0.5" value={f.heads} disabled={props.disabled} onChange={(v) => set({ heads: v })} />
+          <NumberField label="バスト(トップ)" unit="cm" value={f.bustTopCm} disabled={props.disabled} onChange={(v) => set({ bustTopCm: v })} />
+          <NumberField label="バスト(アンダー)" unit="cm" value={f.bustUnderCm} disabled={props.disabled} onChange={(v) => set({ bustUnderCm: v })} />
+          <NumberField label="ウエスト" unit="cm" value={f.waistCm} disabled={props.disabled} onChange={(v) => set({ waistCm: v })} />
+          <NumberField label="ヒップ" unit="cm" value={f.hipCm} disabled={props.disabled} onChange={(v) => set({ hipCm: v })} />
         </div>
       ) : (
         <>

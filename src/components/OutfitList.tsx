@@ -150,7 +150,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
     }
   };
 
-  /** 衣装と小物の説明から、人が着ていない衣装だけの画像を作る */
+  /** 衣装と小物の説明から、透明人間が着ている衣装の三面図を作る */
   const generate = async () => {
     setError("");
     const a = await translate();
@@ -264,7 +264,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
             <JobStatus state={job.state} small />
           </div>
           <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => void pickFile(e.target.files).then(() => (e.target.value = ""))} />
-          <p className="muted small-text">人が着ていない衣装だけの絵が、ほかのキャラクターに着せやすい見本になります。「画像を作る」は、右の衣装と小物の説明から ComfyUI で描きます。</p>
+          <p className="muted small-text">「画像を作る」は、右の衣装と小物の説明から、透明人間が着ているような正面・横・背面の三面図を ComfyUI で描きます。前・横・後ろの形が分かるので、ほかのキャラクターに着せやすい見本になります。</p>
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <label className="field">

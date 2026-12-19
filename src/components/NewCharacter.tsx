@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Appearance, Equipment, Outfit, Profile, Settings, SheetOptions } from "../types";
+import type { Appearance, Equipment, Figure, Outfit, Profile, Settings, SheetOptions } from "../types";
+import { SHEET_LAYOUT } from "../types";
 import { type Candidate, type PendingReference, comfyName, createCharacter, emptyProfile, randomSeed } from "../lib/character";
 import { engineOf } from "../lib/comfy";
 import { outfitReference, wearOutfit } from "../lib/outfits";
 import { equipmentReference, joinEquipment } from "../lib/equipment";
-import { structureCharacter, translateFields } from "../lib/prompts";
-import { DEFAULT_SHEET, SHEET_SIZE, STYLE_PRESETS, sheetNegative, sheetPrompt } from "../lib/sheet";
+import { structureCharacter, translateFields, translateSheetItems } from "../lib/prompts";
+import { DEFAULT_SHEET, SHEET_SIZE, STYLE_PRESETS, profileLines, sheetNegative, sheetPrompt } from "../lib/sheet";
+import { figureText, normalizeFigure } from "../lib/figure";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { useLeaveGuard } from "../lib/leaveGuard";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
 import { ProfileEditor } from "./ProfileEditor";
+import { FigureEditor } from "./ShapeEditor";
 import { OutfitPicker } from "./OutfitPicker";
 import { EquipmentPicker } from "./EquipmentPicker";
 import { ReferencePicker } from "./ReferencePicker";
@@ -34,6 +37,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
   const [from, setFrom] = useState<EnSource>({});
   const [style, setStyle] = useState(STYLE_PRESETS[0].en);
   const [sheet, setSheet] = useState<SheetOptions>(DEFAULT_SHEET);
+  /** 身長とバスト・ウエスト・ヒップなど(シートのプロフィールの文字に書く) */
+  const [figure, setFigure] = useState<Figure>({});
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [chosen, setChosen] = useState(0);
   /** 一度に作る枚数 */
@@ -72,7 +77,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
       const a = carry.length ? { ...worn, equipment: joinEquipment(carry.map((c) => c.item)) } : worn;
       setAppearance(a);
       setFrom(sourceOf(a));
-      setSheet((s) => ({ ...s, notHuman: out.notHuman }));
+      setSheet((s) => ({ ...s, notHuman: out.notHuman, details: out.details }));
+      setFigure(out.figure ?? {});
     } catch (e) {
       if (!ctrl.signal.aborted) setError(`外見を整理できませんでした:${message(e)}`);
     } finally {
@@ -156,12 +162,35 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     setWear(null);
   };
 
+  /** 英語の欄が空の表情と備考の細部を訳す(訳したシートの設定を返す) */
+  const translateSheet = async (): Promise<SheetOptions | null> => {
+    const items = { expressions: sheet.expressions, details: sheet.details ?? [] };
+    if (![...items.expressions, ...items.details].some((x) => x.ja.trim() && !x.en.trim())) return sheet;
+    const ctrl = new AbortController();
+    llmAbort.current = ctrl;
+    setLlm({ kind: "translate" });
+    try {
+      const out = await translateSheetItems(settings, items, ctrl.signal);
+      const next = { ...sheet, ...out };
+      setSheet(next);
+      return next;
+    } catch (e) {
+      if (!ctrl.signal.aborted) setError(`表情や備考を英語に訳せませんでした:${message(e)}`);
+      return null;
+    } finally {
+      setLlm(null);
+    }
+  };
+
   const generate = async () => {
-    if (!appearance) return;
+    if (!appearance || !profile) return;
     setError("");
     // 日本語を直したまま生成すると古い英語で描かれるので、先に訳す
     const a = await translate(appearance);
     if (!a) return;
+    const sh = await translateSheet();
+    if (!sh) return;
+    const text = profileLines(profile, normalizeFigure(figure), sh.notHuman);
     const [width, height] = SHEET_SIZE;
     let used: PendingReference[] = [];
     let prompt = "";
@@ -174,8 +203,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
       (models) => {
         const def = engineOf(models.engine);
         used = def.canReference(models) ? refs : [];
-        prompt = sheetPrompt({ style, appearance: a, sheet, references: used }, def);
-        negative = def.negative ? sheetNegative(sheet) : "";
+        prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text }, def);
+        negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT) : "";
         seed = randomSeed();
         return { prompt, negative: negative || undefined, width, height, seed, references: used.map((x) => ({ name: comfyName(x), bytes: x.bytes })) };
       },
@@ -193,6 +222,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
           references: used.map((x) => x.id),
           workflow: r.workflow,
           createdAt: new Date().toISOString(),
+          layout: SHEET_LAYOUT,
+          sheetText: text,
         };
         setCandidates((list) => [...list, c]);
         if (i === 0) setChosen(start);
@@ -207,7 +238,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     setError("");
     try {
       // 外見は、採用した候補を描いたときのものを保存する(シートと外見の説明を食い違わせない)
-      const ch = await createCharacter({ profile, sourceJa: description, style, sheet, references: refs, chosen: c });
+      const ch = await createCharacter({ profile, sourceJa: description, style, sheet, references: refs, chosen: c, figure: normalizeFigure(figure) });
       props.onCreated(ch.id);
     } catch (e) {
       setError(`保存できませんでした:${message(e)}`);
@@ -320,15 +351,21 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
             />
           </section>
 
-          <details className="card">
-            <summary>
-              <h3 style={{ display: "inline" }}>プロフィール</h3>
-              <span className="muted"> — 画像には使わず、ほかのアプリに渡します</span>
-            </summary>
-            <div style={{ marginTop: 12 }}>
-              <ProfileEditor profile={profile} onChange={setProfile} disabled={busy} />
-            </div>
-          </details>
+          <section className="card">
+            <h3>プロフィール</h3>
+            <p className="muted small-text" style={{ marginTop: 0 }}>
+              シートの左下に書く文字:{profileLines(profile, normalizeFigure(figure), sheet.notHuman).join(" / ") || "(なし)"}
+            </p>
+            <ProfileEditor profile={profile} onChange={setProfile} disabled={busy} />
+            <details style={{ marginTop: 8 }} open>
+              <summary>
+                身長・スリーサイズ・3D の目安<span className="muted"> — {figureText(normalizeFigure(figure), sheet.notHuman) || "未設定"}</span>
+              </summary>
+              <div style={{ marginTop: 8 }}>
+                <FigureEditor figure={figure} notHuman={sheet.notHuman} disabled={busy} onChange={setFigure} />
+              </div>
+            </details>
+          </section>
 
           <section className="card">
             <h3>キャラクターシート</h3>

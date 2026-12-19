@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Appearance, AppearanceKey, Box1000, Character, Equipment, Figure, Outfit, Profile, ReferenceImage, Revision, Settings, SheetOptions } from "../types";
-import { APPEARANCE_KEYS, APPEARANCE_LABEL } from "../types";
+import type { Appearance, AppearanceKey, Box1000, Character, Equipment, Figure, Outfit, Profile, ReferenceImage, Revision, Settings, SheetLayout, SheetOptions } from "../types";
+import { APPEARANCE_KEYS, APPEARANCE_LABEL, SHEET_LAYOUT } from "../types";
 import { type Candidate, type PendingReference, addRevision, randomSeed, storeReferences } from "../lib/character";
 import { engineOf } from "../lib/comfy";
 import { outfitReference, wearOutfit, wearSummaryEn } from "../lib/outfits";
 import { type EquipMode, equip, equipSummaryEn, equipmentReference } from "../lib/equipment";
-import { applyInstruction, translateFields } from "../lib/prompts";
-import { expressionChanges, sheetNegative, sheetPrompt } from "../lib/sheet";
+import { applyInstruction, translateFields, translateSheetItems } from "../lib/prompts";
+import { detailChanges, expressionChanges, profileLines, sheetNegative, sheetPrompt, textChanges } from "../lib/sheet";
 import { figureText, normalizeFigure } from "../lib/figure";
 import { loadCharacter, loadFile, saveCharacter } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
@@ -129,6 +129,8 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
 
   const busy = !!llm || job.running || saving;
   const engine = engineOf(settings.imageEngine);
+  /** いまのシートの構成(v0.5 までの版は 1) */
+  const baseLayout: SheetLayout = base.layout ?? 1;
   const changedFromBase = APPEARANCE_KEYS.filter((k) => appearance[k].ja !== base.appearance[k].ja || appearance[k].en !== base.appearance[k].en);
   const current = chosen >= 0 ? candidates[chosen] : undefined;
 
@@ -255,6 +257,17 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     return next;
   };
 
+  /** 英語の欄が空の表情と備考の細部を訳す(訳したシートの設定を返す) */
+  const translateSheet = async (): Promise<SheetOptions | null> => {
+    const items = { expressions: sheet.expressions, details: sheet.details ?? [] };
+    if (![...items.expressions, ...items.details].some((x) => x.ja.trim() && !x.en.trim())) return sheet;
+    const out = await runLlm("translate", (signal) => translateSheetItems(settings, items, signal));
+    if (!out) return null;
+    const next = { ...sheet, ...out };
+    setSheet(next);
+    return next;
+  };
+
   const generate = async () => {
     setError("");
     if (method === "redraw" && !boxes.length) {
@@ -263,6 +276,9 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     }
     const a = await translate(appearance);
     if (!a || !base.image) return;
+    const sh = await translateSheet();
+    if (!sh) return;
+    const text = profileLines(profile, normalizeFigure(figure), sh.notHuman);
     let baseBytes: Uint8Array;
     let savedRefBytes: { r: ReferenceImage; bytes: Uint8Array }[] = [];
     try {
@@ -279,13 +295,16 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       ...changedFromBase.filter((k) => !applied.some((x) => k in x.after)).map((k) => `${k}: ${a[k].en}`),
       // 画風と表情を変えたときも伝える(MOSS-Image で直すときは、変える所しか伝えないため)
       ...(style.trim() !== ch.style.trim() ? [`art style: ${style}`] : []),
-      ...expressionChanges(ch.sheet.expressions.filter((e) => e.en.trim()), sheet.expressions.filter((e) => e.en.trim())),
+      ...expressionChanges(ch.sheet.expressions.filter((e) => e.en.trim()), sh.expressions.filter((e) => e.en.trim())),
+      // 構成 2 の版を直すときは、備考の細部とプロフィールの文字の変化も伝える
+      ...(baseLayout === 2 ? [...detailChanges(ch.sheet.details, sh.details), ...textChanges(base.sheetText, text)] : []),
     ];
     let used: Method = method;
     let prompt = "";
     let negative = "";
     let refIds: string[] = [];
     let seed = 0;
+    let layout: SheetLayout = SHEET_LAYOUT;
     const instructionJa = applied.map((x) => x.ja).join("／");
     // 1枚ずつ seed を変えて順に作り、できた順に候補に足す(最初の1枚を選んでおく)
     const start = candidates.length;
@@ -302,8 +321,10 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
           ? [...savedRefBytes.map((x) => ({ id: x.r.id, use: x.r.use, name: x.r.file.split("/").pop()!, bytes: x.bytes })), ...newRefs.map((x) => ({ id: x.id, use: x.use, name: `${x.id}.${x.ext}`, bytes: x.bytes }))]
           : [];
       const withBase = used === "reference";
-      prompt = sheetPrompt({ style, appearance: a, sheet, references: extra, base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
-      negative = def.negative ? sheetNegative(sheet) : "";
+      // いまのシートを元にする描き方は、そのシートの構成のまま。描き直すときは、いまの構成にする
+      layout = used === "reference" || used === "redraw" ? baseLayout : SHEET_LAYOUT;
+      prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
+      negative = def.negative ? sheetNegative(sh, layout) : "";
       refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
       const baseImage = { name: `${ch.id}-${base.id}.png`, bytes: baseBytes };
       return {
@@ -329,6 +350,8 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         references: refIds,
         workflow: r.workflow,
         createdAt: new Date().toISOString(),
+        layout,
+        ...(layout === 2 ? { sheetText: text } : {}),
       };
       const m = used;
       setCandidates((list) => [...list, { c, method: m, boxes: m === "redraw" ? boxes : undefined, instructionJa }]);
@@ -490,9 +513,14 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
           <p className="muted small-text">MOSS-Image では Edit LoRA が必要です。ない場合は「同じ seed で描き直す」になり、1枚だけ作ります。</p>
         )}
         {method === "same_seed" && <p className="muted small-text">同じ seed では何枚作っても同じ画像になるので、1枚だけ作ります。</p>}
+        {baseLayout === 1 && (
+          <p className="notice small-text">
+            この版は前の構成(左に立ち姿、右上に表情、右下に衣装)のシートです。「いまのシートを参照して直す」と「範囲だけ描き直す」は前の構成のまま描きます。新しい構成(顔のアップ・プロフィールの文字・備考)にするには、「同じ seed で描き直す」か「新しく描く」を選んでください。
+          </p>
+        )}
 
         {method === "redraw" ? (
-          <RegionSelector src={baseUrl} boxes={boxes} onChange={setBoxes} disabled={busy} />
+          <RegionSelector src={baseUrl} layout={baseLayout} boxes={boxes} onChange={setBoxes} disabled={busy} />
         ) : (
           <SheetViewer src={current ? urls[chosen] : baseUrl} />
         )}
@@ -581,7 +609,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
 
       <details className="card">
         <summary>
-          <h3 style={{ display: "inline" }}>3D の目安</h3>
+          <h3 style={{ display: "inline" }}>身長・スリーサイズ・3D の目安</h3>
           <span className="muted"> — {figureText(normalizeFigure(figure), sheet.notHuman) || "未設定"}</span>
         </summary>
         <div style={{ marginTop: 12 }}>
@@ -620,6 +648,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       <details className="card">
         <summary>
           <h3 style={{ display: "inline" }}>プロフィール</h3>
+          <span className="muted"> — シートの文字:{profileLines(profile, normalizeFigure(figure), sheet.notHuman).join(" / ") || "なし"}</span>
         </summary>
         <div style={{ marginTop: 12 }}>
           <ProfileEditor profile={profile} onChange={setProfile} disabled={busy} />

@@ -284,9 +284,15 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
                 <th>表情</th>
                 <td>{ch.sheet.expressions.map((e) => e.ja).join("、")}</td>
               </tr>
+              {!!ch.sheet.details?.length && (
+                <tr>
+                  <th>備考の細部</th>
+                  <td>{ch.sheet.details.map((d) => d.ja).join("、")}</td>
+                </tr>
+              )}
               {figureText(ch.figure, ch.sheet.notHuman) && (
                 <tr>
-                  <th>3D の目安</th>
+                  <th>身長・3D の目安</th>
                   <td>{figureText(ch.figure, ch.sheet.notHuman)}</td>
                 </tr>
               )}
@@ -302,6 +308,7 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
                   ["読み", p.reading],
                   ["年齢", p.age],
                   ["性別", p.gender],
+                  ["種族", p.species],
                   ["立場・職業", p.role],
                   ["性格", p.personality],
                   ["口調", p.speech],

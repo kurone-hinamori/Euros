@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Settings } from "../types";
-import { type ComfyModels, type GenerateResult, type ImageRequest, detectComfy, generateImage, progressText } from "./comfy";
+import { type ComfyModels, type GenerateResult, type ImageRequest, type Progress, detectComfy, generateImage, progressText } from "./comfy";
 import { sameMachine, unloadModel } from "./ollama";
 
 export type JobResult = GenerateResult & { models: ComfyModels };
@@ -39,7 +39,13 @@ export function useImageJob(settings: Settings) {
    * できた枚数を返す。
    */
   const runMany = useCallback(
-    async (count: number, build: (models: ComfyModels, index: number) => ImageRequest | null, onResult: (r: JobResult, index: number) => void): Promise<number> => {
+    async (
+      count: number,
+      build: (models: ComfyModels, index: number) => ImageRequest | null,
+      onResult: (r: JobResult, index: number) => void,
+      /** 描く前に一度だけする作業(エンハンサーなど)。status で進み具合を見せる */
+      before?: (models: ComfyModels, signal: AbortSignal, status: (text: string) => void, progress: (p: Progress) => void) => Promise<void>,
+    ): Promise<number> => {
       abort.current?.abort();
       const ctrl = new AbortController();
       abort.current = ctrl;
@@ -51,6 +57,13 @@ export function useImageJob(settings: Settings) {
           setState({ kind: "running", text: "Ollama のモデルを GPU から外しています" });
           await unloadModel(settings);
         }
+        if (before)
+          await before(
+            models,
+            ctrl.signal,
+            (text) => !ctrl.signal.aborted && setState({ kind: "running", text }),
+            (p) => !ctrl.signal.aborted && setState({ kind: "running", text: `エンハンサー:${progressText(p)}` }),
+          );
         let last: JobResult | null = null;
         for (let i = 0; i < count; i++) {
           if (ctrl.signal.aborted) throw new DOMException("中断しました", "AbortError");

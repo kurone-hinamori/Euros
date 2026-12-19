@@ -162,7 +162,7 @@ export interface GenerateResult {
 
 interface HistoryEntry {
   status?: { status_str?: string; messages?: [string, { exception_message?: string; node_type?: string }][] };
-  outputs?: Record<string, { images?: { filename: string; subfolder: string; type: string }[] }>;
+  outputs?: Record<string, { images?: { filename: string; subfolder: string; type: string }[]; text?: string[] }>;
 }
 
 type Queue = { queue_running: unknown[][]; queue_pending: unknown[][] };
@@ -216,6 +216,18 @@ export async function generateImage(
   await freeOtherModels(s, models, onProgress);
 
   const workflow = comfyWorkflow(models, { ...req, references, redraw }, s.sampling);
+  const { entry: h, id } = await runAndWait(s, workflow, signal, onProgress);
+  const im = h.outputs?.[SAVE_NODE]?.images?.[0];
+  if (!im) throw new Error("ComfyUI から画像を受け取れませんでした");
+  onProgress({ phase: "download" });
+  const q = new URLSearchParams({ filename: im.filename, subfolder: im.subfolder, type: im.type });
+  const file = await fetch(`${base(s)}/view?${q}`, { headers: headers(s) });
+  if (!file.ok) throw new Error(`画像を受け取れませんでした(${file.status})`);
+  return { png: new Uint8Array(await file.arrayBuffer()), workflow, promptId: id };
+}
+
+/** ワークフローを ComfyUI に送り、終わるまで待つ。中断すると ComfyUI 側の処理も止める */
+async function runAndWait(s: Url, workflow: Graph, signal: AbortSignal, onProgress: (p: Progress) => void): Promise<{ entry: HistoryEntry; id: string }> {
   const res = await post(s, "/prompt", { prompt: workflow, client_id: "euros" });
   const sent = (await res.json().catch(() => ({}))) as { prompt_id?: string; error?: { message?: string } };
   if (!res.ok || !sent.prompt_id) throw new Error(`ComfyUI が受け付けませんでした:${sent.error?.message ?? res.status}`);
@@ -243,13 +255,7 @@ export async function generateImage(
         const e = h.status?.messages?.find(([k]) => k === "execution_error")?.[1];
         throw new Error(`画像を作れませんでした:${e?.exception_message?.trim() ?? "ComfyUI のログを確認してください"}`);
       }
-      const im = h.outputs?.[SAVE_NODE]?.images?.[0];
-      if (!im) throw new Error("ComfyUI から画像を受け取れませんでした");
-      onProgress({ phase: "download" });
-      const q = new URLSearchParams({ filename: im.filename, subfolder: im.subfolder, type: im.type });
-      const file = await fetch(`${base(s)}/view?${q}`, { headers: headers(s) });
-      if (!file.ok) throw new Error(`画像を受け取れませんでした(${file.status})`);
-      return { png: new Uint8Array(await file.arrayBuffer()), workflow, promptId: id };
+      return { entry: h, id };
     }
     if (Date.now() - checked > 3_000) {
       checked = Date.now();
@@ -277,4 +283,69 @@ export async function generateImage(
     onProgress(ahead > 0 ? { phase: "queued", ahead, seconds } : { phase: "running", seconds });
     await sleep(1000, signal);
   }
+}
+
+// ---------------------------------------------------------------- MOSS-Image のエンハンサー
+
+/** 公式テンプレートの、プロンプトアップサンプラー(エンハンサー)のシステムプロンプトを探すための、テンプレートの名前と先頭の文 */
+const UPSAMPLER_TEMPLATE = "image_moss_image_t2i";
+const UPSAMPLER_START = "You are a prompt engineer for an image generation model.";
+
+interface UiNode {
+  type: string;
+  widgets_values?: unknown[];
+}
+
+/** ComfyUI のテンプレートから読んだシステムプロンプト(ComfyUI の URL ごと) */
+const upsamplerCache = new Map<string, string>();
+
+/** ComfyUI に入っている公式テンプレートから、エンハンサーのシステムプロンプトを読む(Freyja と同じ) */
+async function upsamplerPrompt(s: Url): Promise<string> {
+  const hit = upsamplerCache.get(s.comfyUrl);
+  if (hit) return hit;
+  const j = await getJson<{ nodes?: UiNode[]; definitions?: { subgraphs?: { nodes?: UiNode[] }[] } }>(s, `/templates/${UPSAMPLER_TEMPLATE}.json`).catch(() => {
+    throw new Error(`ComfyUI のテンプレート ${UPSAMPLER_TEMPLATE} を読めませんでした。ComfyUI を更新してください`);
+  });
+  const nodes = [...(j.nodes ?? []), ...(j.definitions?.subgraphs ?? []).flatMap((g) => g.nodes ?? [])];
+  const text = nodes.flatMap((n) => n.widgets_values ?? []).find((v): v is string => typeof v === "string" && v.startsWith(UPSAMPLER_START));
+  if (!text) throw new Error(`ComfyUI のテンプレート ${UPSAMPLER_TEMPLATE} に、エンハンサーの設定が見つかりません。ComfyUI を更新してください`);
+  upsamplerCache.set(s.comfyUrl, text);
+  return text;
+}
+
+/**
+ * MOSS-Image のテキストエンコーダー(Qwen3.5)に、短い説明を詳しい英語のキャプションへ書き直させる
+ * (公式テンプレート image_moss_image_t2i と同じ設定。Freyja の MOSS-Image のページと同じ)
+ */
+export async function enhancePrompt(s: Url, models: ComfyModels, prompt: string, seed: number, signal: AbortSignal, onProgress: (p: Progress) => void): Promise<string> {
+  const system = await upsamplerPrompt(s);
+  await freeOtherModels(s, models, onProgress);
+  const g: Graph = {
+    clip: { class_type: "CLIPLoader", inputs: { clip_name: models.clip, type: "moss_image", device: "default" } },
+    upsampler: {
+      class_type: "TextGenerateV2",
+      inputs: {
+        clip: ["clip", 0],
+        prompt,
+        system_prompt: system,
+        max_length: 4096,
+        sampling_mode: "on",
+        "sampling_mode.temperature": 0.7,
+        "sampling_mode.top_k": 64,
+        "sampling_mode.top_p": 0.95,
+        "sampling_mode.min_p": 0.05,
+        "sampling_mode.repetition_penalty": 1,
+        "sampling_mode.presence_penalty": 0,
+        "sampling_mode.seed": seed,
+        thinking: false,
+        use_default_template: true,
+        mtp: "auto",
+      },
+    },
+    upsamplerText: { class_type: "PreviewAny", inputs: { source: ["upsampler", 0] } },
+  };
+  const { entry } = await runAndWait(s, g, signal, onProgress);
+  const text = entry.outputs?.upsamplerText?.text?.join("\n").trim() ?? "";
+  if (!text) throw new Error("エンハンサーから文を受け取れませんでした");
+  return text;
 }
