@@ -299,12 +299,6 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       // 構成 2 の版を直すときは、備考の細部とプロフィールの文字の変化も伝える
       ...(baseLayout === 2 ? [...detailChanges(ch.sheet.details, sh.details), ...textChanges(base.sheetText, text)] : []),
     ];
-    let used: Method = method;
-    let prompt = "";
-    let negative = "";
-    let refIds: string[] = [];
-    let seed = 0;
-    let layout: SheetLayout = SHEET_LAYOUT;
     const instructionJa = applied.map((x) => x.ja).join("／");
     // 1枚ずつ seed を変えて順に作り、できた順に候補に足す(最初の1枚を選んでおく)
     const start = candidates.length;
@@ -312,20 +306,20 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       const def = engineOf(models.engine);
       const canRef = def.canReference(models);
       // 参照できないモデルでは、同じ seed で描き直す
-      used = method === "reference" && !canRef ? "same_seed" : method;
+      const used: Method = method === "reference" && !canRef ? "same_seed" : method;
       // 同じ seed では何枚作っても同じ画像になるので、1枚だけ作る
       if (used === "same_seed" && i > 0) return null;
-      seed = used === "same_seed" ? base.seed : randomSeed();
+      const seed = used === "same_seed" ? base.seed : randomSeed();
       const extra =
         canRef && used !== "redraw"
           ? [...savedRefBytes.map((x) => ({ id: x.r.id, use: x.r.use, name: x.r.file.split("/").pop()!, bytes: x.bytes })), ...newRefs.map((x) => ({ id: x.id, use: x.use, name: `${x.id}.${x.ext}`, bytes: x.bytes }))]
           : [];
       const withBase = used === "reference";
       // いまのシートを元にする描き方は、そのシートの構成のまま。描き直すときは、いまの構成にする
-      layout = used === "reference" || used === "redraw" ? baseLayout : SHEET_LAYOUT;
-      prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
-      negative = def.negative ? sheetNegative(sh, layout) : "";
-      refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
+      const layout: SheetLayout = used === "reference" || used === "redraw" ? baseLayout : SHEET_LAYOUT;
+      const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
+      const negative = def.negative ? sheetNegative(sh, layout) : "";
+      const refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
       const baseImage = { name: `${ch.id}-${base.id}.png`, bytes: baseBytes };
       return {
         prompt,
@@ -335,8 +329,10 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         seed,
         references: [...(withBase ? [baseImage] : []), ...extra.map((x) => ({ name: x.name, bytes: x.bytes }))],
         redraw: used === "redraw" ? { ...baseImage, boxes } : undefined,
+        meta: { used, prompt, negative, seed, refIds, layout },
       };
     }, (r, i) => {
+      const { used, prompt, negative, seed, refIds, layout } = r.meta;
       const c: Candidate = {
         png: r.png,
         appearance: a,
@@ -353,7 +349,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         layout,
         ...(layout === 2 ? { sheetText: text } : {}),
       };
-      const m = used;
+      const m: Method = used;
       setCandidates((list) => [...list, { c, method: m, boxes: m === "redraw" ? boxes : undefined, instructionJa }]);
       if (i === 0) setChosen(start);
     });

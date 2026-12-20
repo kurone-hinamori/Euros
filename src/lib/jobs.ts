@@ -1,0 +1,114 @@
+import type { ArtImage, Artwork, Settings } from "../types";
+import { type ComfyModels, type Graph, type ImageRequest, enhancePrompt, engineOf, generateImage, progressText } from "./comfy";
+import { type ArtCatalog, artImage, artworkNegative, artworkPrompt } from "./artwork";
+import { randomSeed } from "./character";
+import { sameMachine, unloadModel } from "./ollama";
+import { listArtworks, saveArtwork, saveFile } from "./storage";
+
+/**
+ * 画像を作る作業。PC の画面でも、外出先のブラウザーから頼まれたときも、PC の画面がこれを行う
+ * (ブラウザーを閉じても止まらない)。中身はすべて JSON にでき(画像は Uint8Array)、ブラウザーから送れる。
+ */
+export interface JobSpec {
+  /** 画面で確かめたモデル(依頼の中身はモデルで変わるので、同じものを使う) */
+  models: ComfyModels;
+  /** 1枚ずつ順に作る。meta は、できた画像と一緒に画面に返す(その画像を描いたプロンプトなど) */
+  items: { request: ImageRequest; meta?: unknown }[];
+  /** 描く前に一度だけ、MOSS-Image のエンハンサーで説明を詳しくする */
+  enhance?: { input: string; seed: number; status: string };
+  /** 作品を描く。プロンプトはエンハンサーの結果から作り、できた画像はその場で作品に足して保存する */
+  artwork?: { artwork: Artwork; catalog: ArtCatalog; count: number; width: number; height: number };
+}
+
+export type JobEnd = { kind: "done" | "cancelled" | "error"; message?: string; made: number };
+
+export type JobEvent =
+  | { t: "status"; text: string }
+  | { t: "enhanced"; text: string }
+  | { t: "result"; i: number; png: Uint8Array; workflow: Graph; promptId: string; models: ComfyModels; meta?: unknown; image?: ArtImage }
+  | ({ t: "end" } & JobEnd);
+
+/** 作品の画像の保存は1つずつ行う(同時に作った画像で、作品を上書きし合わない) */
+let artworkSaves: Promise<unknown> = Promise.resolve();
+
+/** できた作品の画像を保存し、保存してある作品に足す(画面で直している途中の内容は、画面で保存する) */
+function storeArtworkImage(id: string, img: ArtImage, png: Uint8Array): Promise<void> {
+  const next = artworkSaves.then(async () => {
+    await saveFile(id, img.file, png, "artworks");
+    const current = (await listArtworks()).find((a) => a.id === id);
+    if (!current) throw new Error("作品が見つかりません(削除された可能性があります)");
+    await saveArtwork({ ...current, images: [img, ...current.images], updatedAt: new Date().toISOString() });
+  });
+  artworkSaves = next.catch(() => undefined);
+  return next;
+}
+
+const aborted = (signal: AbortSignal, e?: unknown) => signal.aborted || (e instanceof DOMException && e.name === "AbortError");
+
+/** 作業を行い、進み具合と結果を emit で知らせる。最後に必ず end を知らせる */
+export async function runJob(s: Settings, spec: JobSpec, signal: AbortSignal, emit: (e: JobEvent) => void): Promise<void> {
+  let made = 0;
+  const status = (text: string) => !signal.aborted && emit({ t: "status", text });
+  try {
+    const { models } = spec;
+    if (sameMachine(s.comfyUrl, s.ollamaUrl)) {
+      status("Ollama のモデルを GPU から外しています");
+      await unloadModel(s);
+    }
+    let enhanced = "";
+    if (spec.enhance) {
+      status(spec.enhance.status);
+      enhanced = await enhancePrompt(s, models, spec.enhance.input, spec.enhance.seed, signal, (p) => status(`エンハンサー:${progressText(p)}`));
+      emit({ t: "enhanced", text: enhanced });
+    }
+    const items = spec.artwork ? artworkItems(spec.artwork, models, enhanced) : spec.items;
+    for (let i = 0; i < items.length; i++) {
+      if (signal.aborted) throw new DOMException("中断しました", "AbortError");
+      const { request, meta } = items[i];
+      const prefix = items.length > 1 ? `${i + 1}/${items.length}枚目:` : "";
+      const r = await generateImage(s, models, request, signal, (p) => status(prefix + progressText(p)));
+      let image: ArtImage | undefined;
+      if (spec.artwork) {
+        const a = spec.artwork.artwork;
+        image = artImage({ ...(meta as ArtMeta), engine: models.engine, width: request.width, height: request.height, nsfw: a.nsfw, ...(enhanced ? { enhanced } : {}) });
+        await storeArtworkImage(a.id, image, r.png).catch((e: unknown) => {
+          throw new Error(`画像を保存できませんでした:${e instanceof Error ? e.message : String(e)}`);
+        });
+      }
+      made++;
+      emit({ t: "result", i, ...r, models, meta, image });
+    }
+    emit({ t: "end", kind: "done", made });
+  } catch (e) {
+    if (aborted(signal, e)) emit({ t: "end", kind: "cancelled", made });
+    else emit({ t: "end", kind: "error", message: e instanceof Error ? e.message : String(e), made });
+  }
+}
+
+type ArtMeta = { seed: number; prompt: string; negative: string; cast: string[] };
+
+/** 作品のプロンプト(エンハンサーを通したら、その文を全体の説明にする) */
+function artworkItems(plan: NonNullable<JobSpec["artwork"]>, models: ComfyModels, enhanced: string): JobSpec["items"] {
+  const def = engineOf(models.engine);
+  const out = artworkPrompt(plan.artwork, plan.catalog, def, enhanced || undefined);
+  const cast = out.boxes.filter((r) => r.box.kind === "character").map((r) => r.name);
+  const negative = def.negative ? artworkNegative(plan.artwork) : "";
+  return Array.from({ length: plan.count }, () => {
+    const seed = randomSeed();
+    const meta: ArtMeta = { seed, prompt: out.prompt, negative, cast };
+    return { request: { prompt: out.prompt, negative: negative || undefined, width: plan.width, height: plan.height, seed, references: [] }, meta };
+  });
+}
+
+/** 作業を頼む先。PC の画面ではその場で行い、ブラウザーでは PC の Euros に頼む */
+export interface JobRunner {
+  start(settings: Settings, spec: JobSpec, onEvent: (e: JobEvent) => void): { cancel: () => void };
+}
+
+export const localRunner: JobRunner = {
+  start(settings, spec, onEvent) {
+    const ctrl = new AbortController();
+    void runJob(settings, spec, ctrl.signal, onEvent);
+    return { cancel: () => ctrl.abort() };
+  },
+};

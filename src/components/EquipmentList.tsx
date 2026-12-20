@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask } from "../lib/platform";
 import type { Appearance, Equipment, EquipmentCategory, Settings } from "../types";
 import { EQUIPMENT_CATEGORIES, EQUIPMENT_CATEGORY_LABEL } from "../types";
 import { emptyAppearance, randomSeed, readReference } from "../lib/character";

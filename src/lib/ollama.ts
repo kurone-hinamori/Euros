@@ -1,4 +1,4 @@
-import { fetch } from "@tauri-apps/plugin-http";
+import { httpFetch as fetch } from "./platform";
 import type { Settings } from "../types";
 
 export interface ChatMessage {

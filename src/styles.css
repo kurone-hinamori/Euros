@@ -60,6 +60,7 @@ h3 { font-size: 14px; }
 .nav.active, .nav.active:hover:not(:disabled) { background: var(--strong); color: var(--strong-text); }
 .side .spacer { flex: 1; }
 .side .version { color: var(--muted); font-size: 12px; padding: 0 10px; }
+.side .version.error { font-weight: 600; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .content { flex: 1; overflow: auto; }
 

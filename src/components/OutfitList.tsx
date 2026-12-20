@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask } from "../lib/platform";
 import type { Appearance, Outfit, Settings } from "../types";
 import { readReference } from "../lib/character";
 import { OUTFIT_KEYS, createOutfit, outfitAppearance, setOutfitImage } from "../lib/outfits";

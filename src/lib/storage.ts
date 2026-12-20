@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call as invoke, readLibraryFile, writeLibraryFile } from "./platform";
 import type { Appearance, Artwork, Background, Character, CharacterSummary, Equipment, Outfit, Settings } from "../types";
 import { APPEARANCE_KEYS, DEFAULT_SETTINGS } from "../types";
 import { normalizeFigure, withEquipmentShape } from "./figure";
@@ -27,8 +27,8 @@ export const deleteCharacter = (id: string) => invoke<void>("delete_character", 
 export type Kind = "characters" | "outfits" | "equipment" | "backgrounds" | "artworks";
 
 /** file は "sheets/<id>.png" や "refs/<id>.jpg" */
-export const saveFile = (id: string, file: string, bytes: Uint8Array, kind: Kind = "characters") => invoke<void>("save_file", bytes, { headers: { id, file, kind } });
-export const loadFile = async (id: string, file: string, kind: Kind = "characters") => new Uint8Array(await invoke<ArrayBuffer>("load_file", { id, file, kind }));
+export const saveFile = (id: string, file: string, bytes: Uint8Array, kind: Kind = "characters") => writeLibraryFile(id, file, bytes, kind);
+export const loadFile = (id: string, file: string, kind: Kind = "characters") => readLibraryFile(id, file, kind);
 export const deleteFile = (id: string, file: string, kind: Kind = "characters") => invoke<void>("delete_file", { id, file, kind });
 
 export const listOutfits = () => invoke<Outfit[]>("list_outfits");

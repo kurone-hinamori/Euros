@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask } from "../lib/platform";
 import type { Character, Revision, Settings } from "../types";
 import { APPEARANCE_KEYS, APPEARANCE_LABEL } from "../types";
 import { engineOf } from "../lib/comfy";
@@ -7,6 +7,7 @@ import { figureText } from "../lib/figure";
 import { deleteCharacter, loadCharacter, saveCharacter } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { exportFlow } from "../lib/transfer";
+import { isWeb } from "../lib/platform";
 import { USE_LABEL } from "./ReferencePicker";
 import { RegisterOutfit } from "./RegisterOutfit";
 import { RegisterEquipment } from "./RegisterEquipment";
@@ -165,9 +166,11 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
         <button disabled={!shown?.image} onClick={() => setRegistering("equipment")} title="表示している版の武器などを、ほかのキャラクターに持たせられるよう登録します">
           装備品を登録
         </button>
-        <button onClick={() => void exportFile()} title="ほかのパソコンやアプリに渡せる .euros ファイルにします">
-          書き出す
-        </button>
+        {!isWeb && (
+          <button onClick={() => void exportFile()} title="ほかのパソコンやアプリに渡せる .euros ファイルにします">
+            書き出す
+          </button>
+        )}
         <button onClick={() => void remove()}>削除</button>
       </header>
       {note && <p className="muted small-text">{note}</p>}

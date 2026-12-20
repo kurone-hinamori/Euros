@@ -192,34 +192,38 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     if (!sh) return;
     const text = profileLines(profile, normalizeFigure(figure), sh.notHuman);
     const [width, height] = SHEET_SIZE;
-    let used: PendingReference[] = [];
-    let prompt = "";
-    let negative = "";
-    let seed = 0;
     // 1枚ずつ seed を変えて順に作り、できた順に候補に足す(最初の1枚を選んでおく)
     const start = candidates.length;
     await job.runMany(
       count,
       (models) => {
         const def = engineOf(models.engine);
-        used = def.canReference(models) ? refs : [];
-        prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text }, def);
-        negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT) : "";
-        seed = randomSeed();
-        return { prompt, negative: negative || undefined, width, height, seed, references: used.map((x) => ({ name: comfyName(x), bytes: x.bytes })) };
+        const used = def.canReference(models) ? refs : [];
+        const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text }, def);
+        const negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT) : "";
+        const seed = randomSeed();
+        return {
+          prompt,
+          negative: negative || undefined,
+          width,
+          height,
+          seed,
+          references: used.map((x) => ({ name: comfyName(x), bytes: x.bytes })),
+          meta: { prompt, negative, seed, references: used.map((x) => x.id) },
+        };
       },
       (r, i) => {
         const c: Candidate = {
           png: r.png,
           appearance: a,
-          prompt,
-          negative,
+          prompt: r.meta.prompt,
+          negative: r.meta.negative,
           engine: r.models.engine,
           models: r.models,
-          seed,
+          seed: r.meta.seed,
           width,
           height,
-          references: used.map((x) => x.id),
+          references: r.meta.references,
           workflow: r.workflow,
           createdAt: new Date().toISOString(),
           layout: SHEET_LAYOUT,

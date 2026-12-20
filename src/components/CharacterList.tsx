@@ -3,6 +3,7 @@ import type { CharacterSummary, Settings } from "../types";
 import { listCharacters } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { importFlow } from "../lib/transfer";
+import { isWeb } from "../lib/platform";
 
 function Thumb({ id, file }: { id: string; file: string | null }) {
   const url = useFileUrl(id, file);
@@ -83,9 +84,11 @@ export function CharacterList(props: { settings: Settings; onOpen: (id: string) 
           ))}
         </select>
         <input style={{ width: 220 }} placeholder="名前で探す" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <button disabled={importing} onClick={() => void importFile()} title="書き出した .euros ファイルを読み込みます">
-          読み込む
-        </button>
+        {!isWeb && (
+          <button disabled={importing} onClick={() => void importFile()} title="書き出した .euros ファイルを読み込みます">
+            読み込む
+          </button>
+        )}
         <button className="primary" onClick={props.onNew}>
           新規作成
         </button>

@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Settings } from "../types";
@@ -10,6 +9,8 @@ import { SamplingSettings } from "./SamplingSettings";
 import { listModels } from "../lib/ollama";
 import { libraryInfo, openLibrary, saveSettings } from "../lib/storage";
 import { installUpdate } from "../lib/updater";
+import { appVersion as getVersion, isWeb } from "../lib/platform";
+import { WebSettings } from "./WebSettings";
 
 type Status = { ok: boolean; text: string } | null;
 
@@ -18,13 +19,13 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 function Field(props: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
   return (
     <label className="field">
-      <span>{props.label}</span>
-      <input value={props.value} placeholder={props.placeholder} onChange={(e) => props.onChange(e.target.value)} />
+      <span>{props.label}{isWeb && "(PC の Euros で変えられます)"}</span>
+      <input value={props.value} placeholder={props.placeholder} readOnly={isWeb} onChange={(e) => props.onChange(e.target.value)} />
     </label>
   );
 }
 
-export function SettingsView({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+export function SettingsView({ settings, onChange, webStatus }: { settings: Settings; onChange: (s: Settings) => void; webStatus: string }) {
   const [comfy, setComfy] = useState<Status>(null);
   const [ollama, setOllama] = useState<Status>(null);
   const [models, setModels] = useState<string[]>([]);
@@ -160,21 +161,28 @@ export function SettingsView({ settings, onChange }: { settings: Settings; onCha
           <span>いまの保存先{!settings.libraryDir && "(既定)"}</span>
           <div className="mono">{library?.path ?? "…"}</div>
         </div>
-        <div className="row">
-          <button onClick={() => void chooseLibrary()}>保存先を選ぶ</button>
-          {settings.libraryDir && <button onClick={() => void changeLibrary("")}>既定に戻す</button>}
-          <button onClick={() => void openLibrary()}>フォルダーを開く</button>
-        </div>
+        {!isWeb && (
+          <div className="row">
+            <button onClick={() => void chooseLibrary()}>保存先を選ぶ</button>
+            {settings.libraryDir && <button onClick={() => void changeLibrary("")}>既定に戻す</button>}
+            <button onClick={() => void openLibrary()}>フォルダーを開く</button>
+          </div>
+        )}
       </section>
+
+      {!isWeb && <WebSettings settings={settings} status={webStatus} onChange={onChange} />}
 
       <section className="card">
         <h3>バージョン</h3>
         <div className="row" style={{ marginBottom: 0 }}>
           <span>Euros {version && `v${version}`}</span>
-          <button disabled={updating} onClick={() => void checkUpdate()}>
-            更新を確認
-          </button>
+          {!isWeb && (
+            <button disabled={updating} onClick={() => void checkUpdate()}>
+              更新を確認
+            </button>
+          )}
           {updateMsg && <span className="muted">{updateMsg}</span>}
+          {isWeb && <span className="muted">更新は PC の Euros で行います。PC の Euros を更新すると、この画面も新しくなります。</span>}
         </div>
       </section>
     </div>

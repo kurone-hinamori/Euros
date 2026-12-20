@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
+mod web;
+
 /// 画像として保存できるファイルの置き場所(キャラクターのフォルダーの中)
 const FILE_DIRS: [&str; 2] = ["sheets", "refs"];
 const FILE_EXTS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
@@ -321,6 +323,18 @@ fn export_image(app: AppHandle, id: String, file: String, kind: Option<String>, 
     Ok(())
 }
 
+pub(crate) fn write_library_file(app: &AppHandle, kind: &str, id: &str, file: &str, bytes: &[u8]) -> Result<(), String> {
+    let path = file_path(app, kind, id, file)?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(err)?;
+    }
+    fs::write(path, bytes).map_err(err)
+}
+
+pub(crate) fn read_library_file(app: &AppHandle, kind: &str, id: &str, file: &str) -> Result<Vec<u8>, String> {
+    fs::read(file_path(app, kind, id, file)?).map_err(err)
+}
+
 /// 画像の中身をそのまま受け取る(id と file はヘッダーで渡す)
 #[tauri::command]
 fn save_file(app: AppHandle, request: tauri::ipc::Request) -> Result<(), String> {
@@ -337,17 +351,12 @@ fn save_file(app: AppHandle, request: tauri::ipc::Request) -> Result<(), String>
     };
     // kind がなければキャラクター(0.1 のころの呼び方)
     let kind = header("kind").unwrap_or_else(|_| "characters".into());
-    let path = file_path(&app, &kind, &header("id")?, &header("file")?)?;
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(err)?;
-    }
-    fs::write(path, bytes).map_err(err)
+    write_library_file(&app, &kind, &header("id")?, &header("file")?, bytes)
 }
 
 #[tauri::command]
 fn load_file(app: AppHandle, id: String, file: String, kind: Option<String>) -> Result<tauri::ipc::Response, String> {
-    let bytes = fs::read(file_path(&app, kind.as_deref().unwrap_or("characters"), &id, &file)?).map_err(err)?;
-    Ok(tauri::ipc::Response::new(bytes))
+    Ok(tauri::ipc::Response::new(read_library_file(&app, kind.as_deref().unwrap_or("characters"), &id, &file)?))
 }
 
 #[tauri::command]
@@ -524,6 +533,60 @@ fn import_into(library: &Path, path: &Path, mode: Option<&str>, new_id: Option<S
     Ok(json!({ "status": "imported", "id": final_id, "name": name }))
 }
 
+
+// ---------------------------------------------------------------- Web 版
+
+/// ブラウザーからは変えられない設定(外から Web 版を止めたり、つなぎ先や保存先を変えたりしないため)
+const PC_ONLY_SETTINGS: [&str; 6] = ["web", "webPort", "webUser", "comfyUrl", "ollamaUrl", "libraryDir"];
+
+/// ブラウザーで変えた設定を保存する。PC だけで決める項目は、PC の値のままにする
+fn save_web_settings(app: &AppHandle, mut settings: Value) -> Result<(), String> {
+    let current = read_settings(app)?;
+    let Some(obj) = settings.as_object_mut() else {
+        return Err("invalid settings".into());
+    };
+    for key in PC_ONLY_SETTINGS {
+        match current.get(key) {
+            Some(v) => obj.insert(key.to_string(), v.clone()),
+            None => obj.remove(key),
+        };
+    }
+    write_json(&settings_path(app)?, &settings)
+}
+
+/// ブラウザーから頼まれた読み書き。ファイルの場所を選ぶ操作(書き出し・読み込み・保存先)は PC の画面だけで行う
+pub(crate) fn web_invoke(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, String> {
+    let text = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("missing {k}"));
+    let value = |k: &str| args.get(k).cloned().ok_or_else(|| format!("missing {k}"));
+    let kind = args.get("kind").and_then(Value::as_str).map(str::to_string);
+    let a = app.clone();
+    let done = |r: Result<(), String>| r.map(|_| Value::Null);
+    let list = |r: Result<Vec<Value>, String>| r.map(Value::Array);
+    match cmd {
+        "load_settings" => load_settings(a),
+        "save_settings" => done(save_web_settings(app, value("settings")?)),
+        "library_info" => library_info(a),
+        "list_characters" => list(list_characters(a)),
+        "load_character" => load_character(a, text("id")?),
+        "save_character" => done(save_character(a, value("character")?)),
+        "delete_character" => done(delete_character(a, text("id")?)),
+        "delete_file" => done(delete_file(a, text("id")?, text("file")?, kind)),
+        "list_outfits" => list(list_outfits(a)),
+        "save_outfit" => done(save_outfit(a, value("outfit")?)),
+        "delete_outfit" => done(delete_outfit(a, text("id")?)),
+        "list_equipment" => list(list_equipment(a)),
+        "save_equipment" => done(save_equipment(a, value("equipment")?)),
+        "delete_equipment" => done(delete_equipment(a, text("id")?)),
+        "list_backgrounds" => list(list_backgrounds(a)),
+        "save_background" => done(save_background(a, value("background")?)),
+        "delete_background" => done(delete_background(a, text("id")?)),
+        "list_artworks" => list(list_artworks(a)),
+        "save_artwork" => done(save_artwork(a, value("artwork")?)),
+        "delete_artwork" => done(delete_artwork(a, text("id")?)),
+        _ => Err("この操作は PC の Euros で行ってください".into()),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -537,10 +600,16 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_window_state::Builder::default().build());
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Windows にサインインしたときに起動する(外出先から使うため。設定で選ぶ)
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None));
 
     builder
+        .manage(web::WebState::default())
         .invoke_handler(tauri::generate_handler![
+            web::web_start,
+            web::web_stop,
+            web::web_send,
             load_settings,
             save_settings,
             library_info,

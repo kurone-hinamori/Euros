@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { getVersion } from "@tauri-apps/api/app";
+import { appVersion as getVersion, isWeb } from "./lib/platform";
+import { useWeb } from "./web/useWeb";
 import type { Settings } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 import { loadSettings, saveSettings } from "./lib/storage";
@@ -43,9 +44,11 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
+  const web = useWeb(settings, setSettings, ready);
+
   const changeSettings = (s: Settings) => {
     setSettings(s);
-    void saveSettings(s).catch(() => undefined);
+    void saveSettings(s).then(web.settingsSaved, () => undefined);
   };
 
   /** 生成中などは確かめてから移る */
@@ -80,10 +83,11 @@ export default function App() {
         {nav("背景", { kind: "backgrounds" }, view.kind === "backgrounds")}
         <div className="spacer" />
         {nav("設定", { kind: "settings" }, view.kind === "settings")}
+        {isWeb && <div className={`version ${web.status === "ok" ? "" : "error"}`}>{web.status === "ok" ? "PC とつながっています" : "PC につないでいます…"}</div>}
         {version && <div className="version">v{version}</div>}
       </aside>
       <main className="main">
-        <UpdateBanner />
+        {!isWeb && <UpdateBanner />}
         <div className="content">
           <ErrorBoundary
             key={
@@ -127,7 +131,7 @@ export default function App() {
             ) : view.kind === "backgrounds" ? (
               <BackgroundList settings={settings} />
             ) : (
-              <SettingsView settings={settings} onChange={changeSettings} />
+              <SettingsView settings={settings} onChange={changeSettings} webStatus={web.status} />
             )}
           </ErrorBoundary>
         </div>

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask } from "../lib/platform";
 import type { Background, BackgroundAspect, BackgroundCategory, Settings, TimeOfDay } from "../types";
 import { BACKGROUND_ASPECTS, BACKGROUND_ASPECT_LABEL, BACKGROUND_CATEGORIES, BACKGROUND_CATEGORY_LABEL, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
 import { randomSeed, readReference } from "../lib/character";
-import { engineOf, enhancePrompt } from "../lib/comfy";
+import { engineOf } from "../lib/comfy";
 import { BACKGROUND_SIZE, backgroundEnhancerInput, cleanDetail, backgroundNegative, backgroundPrompt, createBackground, setBackgroundImage, translateBackground } from "../lib/background";
 import { STYLE_PRESETS } from "../lib/sheet";
 import { deleteBackground, listBackgrounds, loadFile, saveBackground } from "../lib/storage";
@@ -215,18 +215,16 @@ function BackgroundEditor(props: {
     setBusy("enhance");
     setJobKind("enhance");
     try {
-      await job.runMany(
-        0,
-        () => null,
-        () => undefined,
-        async (models, signal, status, progress) => {
+      await job.runMany(0, () => null, () => undefined, {
+        enhance: (models) => {
           if (models.engine !== "moss") throw new Error(`エンハンサーは MOSS-Image だけで使えます(いまは ${engineOf(models.engine).label})`);
-          status("エンハンサーで場所の説明を詳しくしています");
-          const out = await enhancePrompt(props.settings, models, backgroundEnhancerInput(text, category), randomSeed(), signal, progress);
+          return { input: backgroundEnhancerInput(text, category), seed: randomSeed(), status: "エンハンサーで場所の説明を詳しくしています" };
+        },
+        onEnhanced: (out) => {
           setDetail(cleanDetail(out));
           setDetailFrom(text);
         },
-      );
+      });
     } finally {
       setBusy(null);
     }

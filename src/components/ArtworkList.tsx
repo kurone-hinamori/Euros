@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ask, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { ask, download, isWeb } from "../lib/platform";
 import type { ArtImage, Artwork, Settings, TimeOfDay } from "../types";
 import { ART_ASPECTS, ART_ASPECT_LABEL, ART_SIZE, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
 import { randomSeed } from "../lib/character";
-import { engineOf, enhancePrompt } from "../lib/comfy";
-import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, copyArtwork, emptyText, enhancerInput, loadCatalog, needsTranslation, newArtwork, resolveBoxes, retranslateAll, translateArtwork } from "../lib/artwork";
+import { engineOf } from "../lib/comfy";
+import { type ArtCatalog, copyArtwork, emptyText, enhancerInput, loadCatalog, needsTranslation, newArtwork, resolveBoxes, retranslateAll, translateArtwork } from "../lib/artwork";
 import { STYLE_PRESETS } from "../lib/sheet";
-import { deleteArtwork, deleteFile, exportImage, listArtworks, saveArtwork, saveFile } from "../lib/storage";
+import { deleteArtwork, deleteFile, exportImage, listArtworks, loadFile, saveArtwork } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
@@ -183,48 +184,33 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
         return;
       }
       // 構成を先に保存する(描いた画像と構成を食い違わせない)
-      let a = await store(a0);
-      let prompt = "";
-      let negative = "";
-      let seed = 0;
-      let cast: string[] = [];
-      /** エンハンサーが書き直した全体の説明(MOSS-Image で、エンハンサーを使うとき) */
-      let enhanced = "";
-      await job.runMany(
-        count,
+      const a = await store(a0);
+      // 描いて保存するのは PC の Euros(ブラウザーから頼んだときも、閉じても続く)。できた画像を、ここに足して見せる
+      await job.runSpec(
         (models) => {
-          const def = engineOf(models.engine);
-          const out = artworkPrompt(a, cat, def, enhanced || undefined);
-          prompt = out.prompt;
-          cast = out.boxes.filter((r) => r.box.kind === "character").map((r) => r.name);
-          negative = def.negative ? artworkNegative(a) : "";
-          seed = randomSeed();
-          return { prompt, negative: negative || undefined, width, height, seed, references: [] };
+          // エンハンサーは、押すごとに1回だけ通す(同じ文で何枚か描いて選ぶ)
+          const moss = models.engine === "moss";
+          if (a.enhance && !moss) setNote(`${engineOf(models.engine).label} にはエンハンサーがないので、書いた説明のまま描きます。`);
+          return {
+            items: [],
+            enhance: a.enhance && moss ? { input: enhancerInput(a, cat), seed: randomSeed(), status: "エンハンサーで全体の説明を詳しくしています" } : undefined,
+            artwork: { artwork: a, catalog: cat, count, width, height },
+          };
         },
-        async (r) => {
-          const img = artImage({ seed, engine: r.models.engine, width, height, prompt, negative, cast, nsfw: a.nsfw, ...(enhanced ? { enhanced } : {}) });
-          try {
-            await saveFile(a.id, img.file, r.png, "artworks");
-            // 描いている間に構成を直していても、画像だけを足して保存する
-            a = { ...latest.current, images: [img, ...latest.current.images] };
+        {
+          result: (r) => {
+            const img = r.image;
+            if (!img || latest.current.id !== a.id) return;
+            // 描いている間に構成を直していても、画像だけを足す(保存は PC の Euros が済ませている)
             const keepDirty = JSON.stringify(latest.current) !== savedRef.current;
-            await saveArtwork({ ...a, updatedAt: new Date().toISOString() });
-            setArt(a);
-            if (!keepDirty) setSaved(JSON.stringify(a));
+            const next = { ...latest.current, images: [img, ...latest.current.images] };
+            setArt(next);
+            if (keepDirty) {
+              const before = JSON.parse(savedRef.current) as Artwork;
+              setSaved(JSON.stringify({ ...before, images: [img, ...before.images] }));
+            } else setSaved(JSON.stringify(next));
             setShown(img.id);
-          } catch (e) {
-            setError(`画像を保存できませんでした:${message(e)}`);
-          }
-        },
-        // エンハンサーは、押すごとに1回だけ通す(同じ文で何枚か描いて選ぶ)
-        async (models, signal, status, progress) => {
-          if (!a.enhance) return;
-          if (models.engine !== "moss") {
-            setNote(`${engineOf(models.engine).label} にはエンハンサーがないので、書いた説明のまま描きます。`);
-            return;
-          }
-          status("エンハンサーで全体の説明を詳しくしています");
-          enhanced = await enhancePrompt(settings, models, enhancerInput(a, cat), randomSeed(), signal, progress);
+          },
         },
       );
     } catch (e) {
@@ -277,7 +263,17 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
 
   const exportShown = async () => {
     if (!shownImg) return;
-    const path = await saveDialog({ filters: [{ name: "PNG", extensions: ["png"] }], defaultPath: `${(art.title || "作品").replace(/[\\/:*?"<>|]/g, "_")}-${shownImg.seed}.png` });
+    const name = `${(art.title || "作品").replace(/[\\/:*?"<>|]/g, "_")}-${shownImg.seed}.png`;
+    if (isWeb) {
+      // ブラウザーでは、この端末にダウンロードする
+      try {
+        download(name, await loadFile(art.id, shownImg.file, "artworks"), "image/png");
+      } catch (e) {
+        setError(`ダウンロードできませんでした:${message(e)}`);
+      }
+      return;
+    }
+    const path = await saveDialog({ filters: [{ name: "PNG", extensions: ["png"] }], defaultPath: name });
     if (!path) return;
     try {
       await exportImage(art.id, shownImg.file, "artworks", path);
@@ -449,7 +445,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
                     {[shownImg.cast.join("、"), shownImg.nsfw && "NSFW", shownImg.enhanced && "エンハンサーあり", `seed ${shownImg.seed}`, engineOf(shownImg.engine).label, new Date(shownImg.createdAt).toLocaleString()].filter(Boolean).join(" · ")}
                   </span>
                   <button className="small" onClick={() => void exportShown()}>
-                    画像を書き出す
+                    {isWeb ? "画像をダウンロード" : "画像を書き出す"}
                   </button>
                   <button className="small ghost" disabled={locked} onClick={() => void removeImage(shownImg)}>
                     この画像を削除

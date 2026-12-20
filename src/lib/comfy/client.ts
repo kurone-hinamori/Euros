@@ -1,4 +1,4 @@
-import { fetch } from "@tauri-apps/plugin-http";
+import { httpFetch as fetch } from "../platform";
 import type { ImageEngine, Settings } from "../../types";
 import { type ComfyModels, type FileKind, type ImageRequest, type UploadedRequest, engineOf, FILE_KINDS, resolveSampling } from "./engines";
 import { type Graph, type Link, redrawComposite } from "./graph";

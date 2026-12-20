@@ -496,7 +496,16 @@ export interface Settings {
   numCtx: number;
   /** キャラクターの保存先。空なら %APPDATA%\Euros\library */
   libraryDir: string;
+  /** 外出先のブラウザーから使えるようにする(Web 版。PC の画面だけで変えられる) */
+  web?: boolean;
+  /** Web 版が待ち受けるポート(この PC の中だけ) */
+  webPort?: number;
+  /** Web 版を使える Tailscale のアカウント(ログインしたときのメールアドレスなど) */
+  webUser?: string;
 }
+
+/** Web 版の既定のポート(Notos の 8720 と重ならないようにする) */
+export const DEFAULT_WEB_PORT = 8721;
 
 export const DEFAULT_SETTINGS: Settings = {
   comfyUrl: "http://127.0.0.1:8188",

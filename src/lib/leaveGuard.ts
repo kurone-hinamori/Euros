@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask } from "./platform";
 
 // 生成中や、保存していない候補がある画面から離れる前に確かめる
 
