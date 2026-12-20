@@ -13,6 +13,7 @@ import { useFileUrl } from "../lib/useFileUrl";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
 import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
 import { ZoomImg } from "./SheetViewer";
+import { ImageSuggest, addToDraft } from "./ImageSuggest";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
 import { OutfitThumb } from "./OutfitPicker";
 
@@ -94,7 +95,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
   const [from, setFrom] = useState<EnSource>(() => sourceOf(appearance));
   /** 入れ替えた画像(null は外した、undefined は変えていない) */
   const [image, setImage] = useState<{ bytes: Uint8Array; ext: string; url: string } | null | undefined>();
-  const [busy, setBusy] = useState<"translate" | "generate" | "save" | null>(null);
+  const [busy, setBusy] = useState<"translate" | "generate" | "save" | "read" | null>(null);
   /** 説明から画像を作るときの画風 */
   const [style, setStyle] = useState(STYLE_PRESETS[0].en);
   const job = useImageJob(props.settings);
@@ -283,6 +284,21 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
               setFrom(f);
             }}
             onTranslate={() => void translate()}
+          />
+          <ImageSuggest
+            settings={props.settings}
+            imageUrl={shownUrl}
+            subject="outfit"
+            appearance={appearance}
+            keys={OUTFIT_KEYS}
+            disabled={!!busy}
+            small
+            onBusy={(b) => setBusy(b ? "read" : null)}
+            onApply={(adds) => {
+              const d = addToDraft(appearance, from, adds);
+              setAppearance(d.appearance);
+              setFrom(d.from);
+            }}
           />
         </div>
       </div>

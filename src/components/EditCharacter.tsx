@@ -22,6 +22,8 @@ import { SheetOptionsEditor } from "./SheetOptionsEditor";
 import { SheetViewer } from "./SheetViewer";
 import { FigureEditor } from "./ShapeEditor";
 import { CountSelect, JobStatus } from "./JobControls";
+import { ImageSuggest, addToDraft, applyAdditions } from "./ImageSuggest";
+import type { Addition } from "../lib/prompts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -78,6 +80,13 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   const [count, setCount] = useState(DEFAULT_COUNT);
   const [llm, setLlm] = useState<"instruction" | "translate" | null>(null);
   const [saving, setSaving] = useState(false);
+  /** 「画像から補う」で読んでいる */
+  const [reading, setReading] = useState(false);
+  /**
+   * 「画像から補う」で足した語句。採用する候補の外見にも足す
+   * (候補は描いたときの外見を持っているので、あとから足した分を採用のときに合わせる)
+   */
+  const [harvested, setHarvested] = useState<Addition[]>([]);
   const [savedMsg, setSavedMsg] = useState("");
   const [error, setError] = useState("");
   const llmAbort = useRef<AbortController | null>(null);
@@ -127,7 +136,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   }
   if (!ch || !appearance || !profile || !sheet || !base) return null;
 
-  const busy = !!llm || job.running || saving;
+  const busy = !!llm || job.running || saving || reading;
   const engine = engineOf(settings.imageEngine);
   /** いまのシートの構成(v0.5 までの版は 1) */
   const baseLayout: SheetLayout = base.layout ?? 1;
@@ -384,12 +393,13 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     if (!info) return;
     setSaving(true);
     try {
-      const changes = APPEARANCE_KEYS.filter((k) => current.c.appearance[k].ja !== base.appearance[k].ja || current.c.appearance[k].en !== base.appearance[k].en).map((k) => ({
+      const c = { ...current.c, appearance: applyAdditions(current.c.appearance, harvested) };
+      const changes = APPEARANCE_KEYS.filter((k) => c.appearance[k].ja !== base.appearance[k].ja || c.appearance[k].en !== base.appearance[k].en).map((k) => ({
         key: k,
         before: base.appearance[k],
-        after: current.c.appearance[k],
+        after: c.appearance[k],
       }));
-      await addRevision(info, current.c, {
+      await addRevision(info, c, {
         kind: current.method === "redraw" ? "redraw" : current.instructionJa ? "instruction" : "manual",
         parentId: base.id,
         instructionJa: current.instructionJa || undefined,
@@ -572,6 +582,9 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
           <span className="muted"> — 説明を直接直す</span>
         </summary>
         <div style={{ marginTop: 12 }}>
+          <p className="muted small-text" style={{ marginTop: 0 }}>
+            「画像から補う」は、上に表示している{current ? `候補 ${chosen + 1}` : "いまのキャラクターシート"}を読み、その項目で説明に足りないものを挙げます。候補を選び直して項目ごとに使えば、それぞれの候補の良い所を集められます。足したものは、採用する候補の外見にも入ります。
+          </p>
           <AppearanceEditor
             appearance={appearance}
             from={from}
@@ -582,6 +595,28 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
               setFrom(f);
             }}
             onTranslate={() => void translate(appearance)}
+            extra={(k) =>
+              k === "height" ? null : (
+                <ImageSuggest
+                  small
+                  settings={settings}
+                  imageUrl={current ? urls[chosen] : baseUrl}
+                  subject="character"
+                  appearance={appearance}
+                  keys={[k]}
+                  focus={k === "other" ? "" : APPEARANCE_LABEL[k]}
+                  label="画像から補う"
+                  disabled={busy}
+                  onBusy={setReading}
+                  onApply={(adds) => {
+                    const d = addToDraft(appearance, from, adds);
+                    setAppearance(d.appearance);
+                    setFrom(d.from);
+                    setHarvested((h) => [...h, ...adds]);
+                  }}
+                />
+              )
+            }
           />
         </div>
       </details>

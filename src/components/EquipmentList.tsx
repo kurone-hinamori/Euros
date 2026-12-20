@@ -14,6 +14,7 @@ import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
 import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
 import { ZoomImg } from "./SheetViewer";
+import { ImageSuggest, addToDraft } from "./ImageSuggest";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
 import { EquipmentPicker, EquipmentThumb } from "./EquipmentPicker";
 import { EquipmentShapeEditor, type EquipmentShape } from "./ShapeEditor";
@@ -126,7 +127,7 @@ function EquipmentEditor(props: {
   const [from, setFrom] = useState<EnSource>(() => sourceOf(appearance));
   /** 入れ替えた画像(null は外した、undefined は変えていない) */
   const [image, setImage] = useState<{ bytes: Uint8Array; ext: string; url: string } | null | undefined>();
-  const [busy, setBusy] = useState<"translate" | "generate" | "save" | null>(null);
+  const [busy, setBusy] = useState<"translate" | "generate" | "save" | "read" | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   /** 説明から画像を作るときの画風と、似せる装備品 */
@@ -354,6 +355,21 @@ function EquipmentEditor(props: {
               setFrom(f);
             }}
             onTranslate={() => void translate()}
+          />
+          <ImageSuggest
+            settings={props.settings}
+            imageUrl={shownUrl}
+            subject="equipment"
+            appearance={appearance}
+            keys={KEYS}
+            disabled={!!busy}
+            small
+            onBusy={(b) => setBusy(b ? "read" : null)}
+            onApply={(adds) => {
+              const d = addToDraft(appearance, from, adds);
+              setAppearance(d.appearance);
+              setFrom(d.from);
+            }}
           />
           {note && <p className="muted small-text">{note}</p>}
         </div>

@@ -19,6 +19,9 @@ import { ReferencePicker } from "./ReferencePicker";
 import { SheetOptionsEditor } from "./SheetOptionsEditor";
 import { SheetViewer } from "./SheetViewer";
 import { CountSelect, JobStatus } from "./JobControls";
+import { APPEARANCE_LABEL } from "../types";
+import { ImageSuggest, addToDraft, applyAdditions } from "./ImageSuggest";
+import type { Addition } from "../lib/prompts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -46,12 +49,16 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
   const [llm, setLlm] = useState<{ kind: "structure" | "translate" } | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  /** 「画像から補う」で読んでいる */
+  const [reading, setReading] = useState(false);
+  /** 「画像から補う」で足した語句。保存する候補の外見にも足す(候補は描いたときの外見を持っているため) */
+  const [harvested, setHarvested] = useState<Addition[]>([]);
   const llmAbort = useRef<AbortController | null>(null);
   const job = useImageJob(settings);
 
   useEffect(() => () => llmAbort.current?.abort(), []);
 
-  const busy = !!llm || job.running || saving;
+  const busy = !!llm || job.running || saving || reading;
   useLeaveGuard(
     job.running
       ? "シートを生成しています。画面を離れると生成を中断します。"
@@ -71,6 +78,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     try {
       const out = await structureCharacter(settings, { name, description, references: refs.map((r) => r.label) }, ctrl.signal);
       setProfile({ ...emptyProfile(), ...out.profile });
+      // 説明から整理し直したら、前の外見に足したものは使わない
+      setHarvested([]);
       // 衣装を選んでいれば、整理した衣装・小物より優先する
       const worn = wear ? wearOutfit(out.appearance, wear.outfit).next : out.appearance;
       // 装備品を選んでいれば、整理した装備品より優先する
@@ -236,8 +245,10 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
   };
 
   const save = async () => {
-    const c = candidates[chosen];
-    if (!c || !profile || !appearance) return;
+    const drawn = candidates[chosen];
+    if (!drawn || !profile || !appearance) return;
+    // 「画像から補う」で足したものは、描いたあとに足したので、候補の外見にも合わせる
+    const c = { ...drawn, appearance: applyAdditions(drawn.appearance, harvested) };
     setSaving(true);
     setError("");
     try {
@@ -329,6 +340,11 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
         <>
           <section className="card">
             <h3>外見</h3>
+            {candidates.length > 0 && (
+              <p className="muted small-text" style={{ marginTop: 0 }}>
+                「画像から補う」は、下に表示している候補 {chosen + 1} を読み、その項目で説明に足りないものを挙げます。候補を選び直して項目ごとに使えば、それぞれの候補の良い所を集められます。足したものは、保存する候補の外見にも入ります。
+              </p>
+            )}
             <AppearanceEditor
               appearance={appearance}
               from={from}
@@ -339,6 +355,28 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
                 setFrom(f);
               }}
               onTranslate={() => void translate(appearance)}
+              extra={(k) =>
+                k === "height" || !candidates.length ? null : (
+                  <ImageSuggest
+                    small
+                    settings={settings}
+                    imageUrl={urls[chosen]}
+                    subject="character"
+                    appearance={appearance}
+                    keys={[k]}
+                    focus={k === "other" ? "" : APPEARANCE_LABEL[k]}
+                    label="画像から補う"
+                    disabled={busy}
+                    onBusy={setReading}
+                    onApply={(adds) => {
+                      const d = addToDraft(appearance, from, adds);
+                      setAppearance(d.appearance);
+                      setFrom(d.from);
+                      setHarvested((h) => [...h, ...adds]);
+                    }}
+                  />
+                )
+              }
             />
           </section>
 

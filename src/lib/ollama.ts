@@ -4,6 +4,8 @@ import type { Settings } from "../types";
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  /** 見せる画像(base64。画像を読めるモデルだけが使う) */
+  images?: string[];
 }
 
 export interface ChatOptions {

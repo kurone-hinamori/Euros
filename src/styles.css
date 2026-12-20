@@ -236,3 +236,16 @@ table.diff td { padding: 4px 8px 4px 0; vertical-align: top; }
 .art-box-handle { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; background: #fff; border: 1px solid #111; cursor: nwse-resize; }
 .art-box-detail { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
 .art-box-detail > * + * { margin-top: 8px; }
+
+/* 画像から説明を補う */
+.image-suggest { margin: 8px 0; }
+.suggest-list { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+.suggest-item { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; font-size: 13px; cursor: pointer; text-align: left; }
+.suggest-item input { width: auto; flex: none; margin-top: 3px; }
+.suggest-item .tag { flex: none; }
+.suggest-item .en-text { display: block; }
+.suggest-focus { flex: 1; min-width: 160px; max-width: 320px; }
+.field-wrap { margin-bottom: 12px; }
+.field-wrap > .field { margin-bottom: 4px; }
+.field-wrap > .field:last-child { margin-bottom: 0; }
+.field-wrap > .image-suggest { margin: 0; }

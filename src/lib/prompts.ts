@@ -1,6 +1,6 @@
 import type { Appearance, AppearanceField, AppearanceKey, Figure, Profile, Settings, SheetDetail } from "../types";
 import { APPEARANCE_KEYS, APPEARANCE_LABEL } from "../types";
-import { chatJson } from "./ollama";
+import { chat, chatJson } from "./ollama";
 import { normalizeFigure } from "./figure";
 import { MAX_DETAILS } from "./sheet";
 
@@ -202,4 +202,104 @@ ${JA_RULES}`,
     if (next.ja !== appearance[key].ja || next.en !== appearance[key].en) changes[key] = next;
   }
   return { changes, summaryEn: String(out.summaryEn ?? "").trim(), note: String(out.note ?? "").trim() };
+}
+
+/** 画像から補う説明の1つ。key の項目の終わりに足す */
+export interface Addition {
+  key: AppearanceKey;
+  ja: string;
+  en: string;
+}
+
+/** 何の画像か。読み方と、足してよい項目が変わる */
+export type ImageSubject = "character" | "outfit" | "equipment";
+
+const SUBJECT_TEXT: Record<ImageSubject, string> = {
+  character: `画像はキャラクターシートです。同じ人物を正面・横・後ろなどから描き、表情の顔や細部の拡大、プロフィールの文字が並ぶことがあります。
+人物そのもののデザインだけを書いてください。表情の違い、ポーズ、シートの並べ方、背景、文字、絵の描き方(線や塗り)は書かない。身長や年齢のように、絵から決められない数値も書かない。`,
+  outfit: `画像は衣装の見本です。透明人間が着ているように、人を描かずに服と小物だけを正面・横・後ろから描いたものが多いです。
+服と身に着ける小物のデザインだけを書いてください。人がいないこと、並べ方、背景は書かない。`,
+  equipment: `画像は装備品(武器・盾・杖・道具など)の見本です。
+物のデザインだけを書いてください。置き方、並べ方、背景、持ち方は書かない。`,
+};
+
+const LOOK_AT: Record<ImageSubject, string> = {
+  character: "髪(色・長さ・前髪・横の髪・後ろ髪・結び方)、目、顔立ち、肌、体型、服(上・下・靴・靴下まで、襟・袖・裾・ボタン・模様・素材)、小物、手に持つ物",
+  outfit: "服(上・下・靴・靴下まで、襟・袖・裾・ボタン・ポケット・模様・素材・縫い目)、身に着ける小物",
+  equipment: "全体の形、長さの割合、刃や先の形、柄・握り・鍔、飾り、模様、色、素材",
+};
+
+/**
+ * 画像を見て、いまの説明に足りないデザインを挙げる。
+ * 気に入った画像に近いものを、あとで説明だけから描けるようにするため。いまの説明は書き換えず、足す語句だけを返す。
+ * 1回で「見比べて足りない所」を聞くと何も挙げないことが多かったので、まず画像を細かく書き出してもらい、それと説明を文字で見比べる
+ */
+export async function findMissingDetails(
+  s: Settings,
+  input: { image: string; subject: ImageSubject; appearance: Appearance; keys: readonly AppearanceKey[]; focus?: string },
+  signal?: AbortSignal,
+): Promise<Addition[]> {
+  const keys = input.keys;
+  /** 見る所(「袖」など)。空なら全体を見る */
+  const focus = input.focus?.trim() ?? "";
+  const seen = await chat(s, {
+    messages: [
+      {
+        role: "system",
+        content: `あなたはキャラクターデザイナーです。画像のデザインを、同じものを描き直せるくらい細かく、日本語の箇条書きで書き出します。
+${SUBJECT_TEXT[input.subject]}
+- 見る所:${LOOK_AT[input.subject]}。
+- 形・長さ・色の明るさ・模様・飾り・素材・付いている位置・左右の違いを具体的に書く。
+- はっきり見えるものだけを書く。小さくて分からない所は推測しない。${focus ? `\n- 今回は「${focus}」だけを書き出す。ほかの所は書かない。その代わり「${focus}」は、形・付き方・縁や飾り・左右の違いまで、ふだんより細かく書く。` : ""}`,
+      },
+      { role: "user", content: focus ? `この画像の「${focus}」のデザインを書き出してください。` : "この画像のデザインを書き出してください。", images: [input.image] },
+    ],
+    temperature: 0.2,
+    signal,
+  });
+  const current = keys.map((k) => `- ${k}(${APPEARANCE_LABEL[k]})\n  ja: ${input.appearance[k].ja || "(なし)"}\n  en: ${input.appearance[k].en || "(なし)"}`).join("\n");
+  const out = await chatJson<{ additions: { key: string; ja: string; en: string }[] }>(s, {
+    messages: [
+      {
+        role: "system",
+        content: `あなたはキャラクターデザイナーです。絵から書き出したデザインと、いまの説明を見比べ、書き出したデザインにあって説明にないものを挙げます。
+この説明だけから、あとで同じデザインの絵を描き直せるようにするためです。
+
+- 説明が大まかにしか書いていない所(「ポニーテール」だけで結ぶ位置がない、「Tシャツ」だけで襟の形がない、など)も、書き出したデザインに細かい点があれば挙げる。
+- 説明にもう同じことが書いてあるものは挙げない。言い方を変えただけのものも挙げない。説明と食い違うものも挙げない。
+- 絵を描き直すときに違いが出やすい所を優先する。1つの語句には1つのことだけを書く。多くても 10 個。${focus ? `\n- 今回は「${focus}」に関するものだけを挙げる。ほかの所のものは、説明になくても挙げない。` : ""}
+- key はその語句を足す項目(${keys.join(", ")})。項目の説明に続けて読める語句にする(元の説明は書き直さない)。
+
+出力は JSON の additions です。それぞれ key、ja、en を持ちます。
+- en は画像生成に使う英語の語句(例:"a small silver star-shaped clip on the left side of the bangs")。色は明るさまで、長さや位置は体の部分で書く。
+- ja は en と同じ内容の短い日本語(例:「前髪の左に小さな銀の星の髪留め」)。`,
+      },
+      { role: "user", content: `いまの説明:\n${current}\n\n絵から書き出したデザイン:\n${seen}` },
+    ],
+    schema: {
+      type: "object",
+      properties: {
+        additions: {
+          type: "array",
+          items: { type: "object", properties: { key: { type: "string", enum: [...keys] }, ja: { type: "string" }, en: { type: "string" } }, required: ["key", "ja", "en"] },
+        },
+      },
+      required: ["additions"],
+    },
+    signal,
+  });
+  return (Array.isArray(out.additions) ? out.additions : [])
+    .map((a) => ({ key: a.key as AppearanceKey, ja: String(a.ja ?? "").trim().replace(/^[「『]|[」』。]$/g, ""), en: String(a.en ?? "").trim().replace(/[.\s]+$/, "") }))
+    .filter((a) => keys.includes(a.key) && a.ja && a.en)
+    .slice(0, 10);
+}
+
+/** 項目の説明の終わりに語句を足す */
+export function appendDetail(field: AppearanceField, add: { ja: string; en: string }): AppearanceField {
+  const ja = field.ja.trim();
+  const en = field.en.trim().replace(/[,\s]+$/, "");
+  return {
+    ja: !ja ? add.ja : /[。!?]$/.test(ja) ? `${ja}${add.ja}。` : `${ja}、${add.ja}`,
+    en: !en ? add.en : /[.!?]$/.test(en) ? `${en} ${add.en.charAt(0).toUpperCase()}${add.en.slice(1)}.` : `${en}, ${add.en}`,
+  };
 }

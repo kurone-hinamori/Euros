@@ -12,6 +12,10 @@ import { USE_LABEL } from "./ReferencePicker";
 import { RegisterOutfit } from "./RegisterOutfit";
 import { RegisterEquipment } from "./RegisterEquipment";
 import { SheetViewer } from "./SheetViewer";
+import { ImageSuggest, applyAdditions } from "./ImageSuggest";
+
+/** シートから補う項目(身長は絵から決められないので外す) */
+const SUGGEST_KEYS = APPEARANCE_KEYS.filter((k) => k !== "height");
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -268,39 +272,53 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
 
       <section className="card tab-body">
         {tab === "appearance" && (
-          <table className="kv">
-            <tbody>
-              {APPEARANCE_KEYS.filter((k) => ch.appearance[k].ja || ch.appearance[k].en).map((k) => (
-                <tr key={k}>
-                  <th>{APPEARANCE_LABEL[k]}</th>
-                  <td>
-                    <div>{ch.appearance[k].ja}</div>
-                    <div className="en-text">{ch.appearance[k].en}</div>
-                  </td>
-                </tr>
-              ))}
-              <tr>
-                <th>画風</th>
-                <td className="en-text">{ch.style}</td>
-              </tr>
-              <tr>
-                <th>表情</th>
-                <td>{ch.sheet.expressions.map((e) => e.ja).join("、")}</td>
-              </tr>
-              {!!ch.sheet.details?.length && (
+          <>
+            <ImageSuggest
+              settings={props.settings}
+              imageUrl={isCurrent && !pair.length ? sheetUrl : undefined}
+              subject="character"
+              appearance={ch.appearance}
+              keys={SUGGEST_KEYS}
+              onApply={async (adds) => {
+                await update({ ...ch, appearance: applyAdditions(ch.appearance, adds) });
+                setNote(`外見の説明に ${adds.length} 個足しました。作品や次の編集で使われます。`);
+              }}
+            />
+            {!isCurrent && <p className="muted small-text">「画像から説明を補う」は、採用中の版のシートで使えます。</p>}
+              <table className="kv">
+              <tbody>
+                {APPEARANCE_KEYS.filter((k) => ch.appearance[k].ja || ch.appearance[k].en).map((k) => (
+                  <tr key={k}>
+                    <th>{APPEARANCE_LABEL[k]}</th>
+                    <td>
+                      <div>{ch.appearance[k].ja}</div>
+                      <div className="en-text">{ch.appearance[k].en}</div>
+                    </td>
+                  </tr>
+                ))}
                 <tr>
-                  <th>備考の細部</th>
-                  <td>{ch.sheet.details.map((d) => d.ja).join("、")}</td>
+                  <th>画風</th>
+                  <td className="en-text">{ch.style}</td>
                 </tr>
-              )}
-              {figureText(ch.figure, ch.sheet.notHuman) && (
                 <tr>
-                  <th>身長・3D の目安</th>
-                  <td>{figureText(ch.figure, ch.sheet.notHuman)}</td>
+                  <th>表情</th>
+                  <td>{ch.sheet.expressions.map((e) => e.ja).join("、")}</td>
                 </tr>
-              )}
-            </tbody>
-          </table>
+                {!!ch.sheet.details?.length && (
+                  <tr>
+                    <th>備考の細部</th>
+                    <td>{ch.sheet.details.map((d) => d.ja).join("、")}</td>
+                  </tr>
+                )}
+                {figureText(ch.figure, ch.sheet.notHuman) && (
+                  <tr>
+                    <th>身長・3D の目安</th>
+                    <td>{figureText(ch.figure, ch.sheet.notHuman)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </>
         )}
 
         {tab === "profile" && (
