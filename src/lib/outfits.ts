@@ -44,6 +44,8 @@ export async function createOutfit(input: {
   accessories: AppearanceField;
   image?: { bytes: Uint8Array; ext: string };
   source?: Outfit["source"];
+  /** NSFW が有効か(既定は false) */
+  nsfw?: boolean;
 }): Promise<Outfit> {
   const now = new Date().toISOString();
   const base: Outfit = {
@@ -56,6 +58,7 @@ export async function createOutfit(input: {
     outfit: input.outfit,
     accessories: input.accessories,
     ...(input.source ? { source: input.source } : {}),
+    nsfw: input.nsfw ?? false,
   };
   const o = await setOutfitImage(base, input.image ?? null);
   await saveOutfit(o);

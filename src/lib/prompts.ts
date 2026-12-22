@@ -16,6 +16,13 @@ const EN_RULES = `en は画像生成に使う英語です。
 
 const JA_RULES = `ja は人が読んで直す日本語です。en と同じ内容を、自然で短い日本語で書く。`;
 
+/** 訳すときの NSFW の決まり(Freyja と作品と同じ) */
+const NSFW_RULE = {
+  on: `- 性的な内容や露出、暴力などの表現が文章にあれば、和らげたり省いたりせず、そのまま具体的に書く。
+- 文章にない性的な内容は足さない。`,
+  off: `- 一般向け(SFW)の絵にする。文章に性的な内容や過度な露出があれば、一般向けの範囲の表現に和らげる。`,
+};
+
 const FIELD_GUIDE = APPEARANCE_KEYS.map((k) => `- ${k}(${APPEARANCE_LABEL[k]})`).join("\n");
 
 const fieldSchema = { type: "object", properties: { ja: { type: "string" }, en: { type: "string" } }, required: ["ja", "en"] };
@@ -40,8 +47,12 @@ export interface Structured {
   details: SheetDetail[];
 }
 
-/** 日本語の説明を、プロフィールと外見の項目に整理する */
-export async function structureCharacter(s: Settings, input: { description: string; name: string; references: string[] }, signal?: AbortSignal): Promise<Structured> {
+/** 日本語の説明を、プロフィールと外見の項目に整理する(nsfw が true なら性的な表現のまま整理する) */
+export async function structureCharacter(
+  s: Settings,
+  input: { description: string; name: string; references: string[]; nsfw?: boolean },
+  signal?: AbortSignal,
+): Promise<Structured> {
   const system = `あなたはキャラクターデザイナーです。日本語で書かれたキャラクターの説明を読み、キャラクターシートを描くための設定に整理します。
 
 出力は JSON です。
@@ -54,7 +65,8 @@ ${FIELD_GUIDE}
 - details:シートの備考に拡大して描く、絵を描く人が確かめたい細部を 2〜${MAX_DETAILS} 個(髪飾り、校章、服の模様やラインの入り方、靴、武器の柄など、全身の絵では小さくて分かりにくい所)。ja は絵に添える短い日本語(10文字程度。かぎかっこは付けない)、en は描くものの英語("close-up of ..." の形で、色・形・模様を具体的に)。
 
 ${EN_RULES}
-${JA_RULES}`;
+${JA_RULES}
+${input.nsfw ? NSFW_RULE.on : NSFW_RULE.off}`;
   const refs = input.references.length ? `\n\n参照画像が ${input.references.length} 枚あります(${input.references.join("、")})。画像は見えないので、説明文だけから整理してください。` : "";
   const user = `${input.name.trim() ? `名前:${input.name.trim()}\n` : ""}説明:\n${input.description.trim()}${refs}`;
   const out = await chatJson<Structured>(s, {
@@ -88,11 +100,12 @@ ${JA_RULES}`;
   };
 }
 
-/** 英語の欄が空の表情や備考の細部に、日本語から英語を付ける(描くときに抜け落ちないように) */
+/** 英語の欄が空の表情や備考の細部に、日本語から英語を付ける(描くときに抜け落ちないように)。nsfw が true なら性的な表現のまま訳す */
 export async function translateSheetItems(
   s: Settings,
   items: { expressions: { ja: string; en: string }[]; details: SheetDetail[] },
   signal?: AbortSignal,
+  nsfw?: boolean,
 ): Promise<{ expressions: { ja: string; en: string }[]; details: SheetDetail[] }> {
   const need = [
     ...items.expressions.map((e, i) => ({ kind: "expression" as const, i, ja: e.ja.trim() })).filter((x, j) => x.ja && !items.expressions[j].en.trim()),
@@ -105,7 +118,8 @@ export async function translateSheetItems(
         role: "system",
         content: `キャラクターシートに描く項目の日本語を、画像生成に使う短い英語にします。出力は JSON で、en は入力と同じ順の英語の配列です。
 - expression(表情)は、顔の表情が分かる英語の語句にする(例:「ドヤ顔」→ "smug proud face, confident grin")。
-- detail(備考に拡大して描く細部)は、"close-up of ..." の形にする。`,
+- detail(備考に拡大して描く細部)は、"close-up of ..." の形にする。
+${nsfw ? NSFW_RULE.on : NSFW_RULE.off}`,
       },
       { role: "user", content: need.map((x, n) => `${n + 1}. ${x.kind}: ${x.ja}`).join("\n") },
     ],
@@ -127,8 +141,14 @@ function cleanAppearance(a: Partial<Record<AppearanceKey, Partial<AppearanceFiel
   return Object.fromEntries(APPEARANCE_KEYS.map((k) => [k, { ja: String(a?.[k]?.ja ?? "").trim(), en: String(a?.[k]?.en ?? "").trim() }])) as Appearance;
 }
 
-/** 直した日本語から英語を作り直す(keys の項目だけ) */
-export async function translateFields(s: Settings, appearance: Appearance, keys: AppearanceKey[], signal?: AbortSignal): Promise<Partial<Record<AppearanceKey, string>>> {
+/** 直した日本語から英語を作り直す(keys の項目だけ)。nsfw が true なら性的な表現のまま訳す */
+export async function translateFields(
+  s: Settings,
+  appearance: Appearance,
+  keys: AppearanceKey[],
+  signal?: AbortSignal,
+  nsfw?: boolean,
+): Promise<Partial<Record<AppearanceKey, string>>> {
   if (!keys.length) return {};
   const context = APPEARANCE_KEYS.filter((k) => !keys.includes(k) && appearance[k].en)
     .map((k) => `- ${k}: ${appearance[k].en}`)
@@ -138,7 +158,7 @@ export async function translateFields(s: Settings, appearance: Appearance, keys:
     messages: [
       {
         role: "system",
-        content: `キャラクターの外見の日本語を、画像生成に使う英語にします。出力は JSON で、項目名をキーにした英語の文字列です。\n${EN_RULES}`,
+        content: `キャラクターの外見の日本語を、画像生成に使う英語にします。出力は JSON で、項目名をキーにした英語の文字列です。\n${EN_RULES}\n${nsfw ? NSFW_RULE.on : NSFW_RULE.off}`,
       },
       { role: "user", content: `${context ? `ほかの項目(参考。訳さない):\n${context}\n\n` : ""}英語にする項目:\n${target}` },
     ],
@@ -159,9 +179,15 @@ export interface InstructionResult {
 
 /**
  * 日本語の修正指示(「前髪をもう少し長く」など)を、外見の項目の書き換えにする。
- * 指示に関係する項目だけを変え、ほかの項目はそのまま残す。
+ * 指示に関係する項目だけを変え、ほかの項目はそのまま残す。nsfw が true なら性的な表現のまま書き換える。
  */
-export async function applyInstruction(s: Settings, appearance: Appearance, instruction: string, signal?: AbortSignal): Promise<InstructionResult> {
+export async function applyInstruction(
+  s: Settings,
+  appearance: Appearance,
+  instruction: string,
+  signal?: AbortSignal,
+  nsfw?: boolean,
+): Promise<InstructionResult> {
   const current = APPEARANCE_KEYS.map((k) => `- ${k}(${APPEARANCE_LABEL[k]})\n  ja: ${appearance[k].ja || "(なし)"}\n  en: ${appearance[k].en || "(なし)"}`).join("\n");
   const out = await chatJson<{ changes: { key: string; ja: string; en: string }[]; summaryEn: string; note: string }>(s, {
     messages: [
@@ -176,7 +202,8 @@ export async function applyInstruction(s: Settings, appearance: Appearance, inst
 - 外見の設定では直せない指示(ポーズ、構図、画風、表情の種類など)なら、changes は空にして、note に日本語で理由を書く。直せるなら note は空。
 
 ${EN_RULES}
-${JA_RULES}`,
+${JA_RULES}
+${nsfw ? NSFW_RULE.on : NSFW_RULE.off}`,
       },
       { role: "user", content: `いまの外見:\n${current}\n\n修正指示:${instruction.trim()}` },
     ],

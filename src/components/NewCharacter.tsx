@@ -19,7 +19,7 @@ import { ReferencePicker } from "./ReferencePicker";
 import { SheetOptionsEditor } from "./SheetOptionsEditor";
 import { SheetViewer } from "./SheetViewer";
 import { CountSelect, JobStatus } from "./JobControls";
-import { APPEARANCE_LABEL } from "../types";
+import { APPEARANCE_KEYS, APPEARANCE_LABEL } from "../types";
 import { ImageSuggest, addToDraft, applyAdditions } from "./ImageSuggest";
 import type { Addition } from "../lib/prompts";
 
@@ -42,6 +42,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
   const [sheet, setSheet] = useState<SheetOptions>(DEFAULT_SHEET);
   /** 身長とバスト・ウエスト・ヒップなど(シートのプロフィールの文字に書く) */
   const [figure, setFigure] = useState<Figure>({});
+  /** NSFW が有効か(作品と同じ。OFF なら否定に nsfw などを足し、訳すときは和らげる) */
+  const [nsfw, setNsfw] = useState(false);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [chosen, setChosen] = useState(0);
   /** 一度に作る枚数 */
@@ -70,13 +72,19 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
   );
   const engine = engineOf(settings.imageEngine);
 
+  /** NSFW を切り替える。訳す決まりが変わるので、日本語のある項目は訳し直すことにする */
+  const toggleNsfw = (v: boolean) => {
+    setNsfw(v);
+    if (appearance) setFrom(Object.fromEntries(APPEARANCE_KEYS.map((k) => [k, appearance[k].ja.trim() ? "" : (from[k] ?? "")])));
+  };
+
   const structure = async () => {
     setError("");
     const ctrl = new AbortController();
     llmAbort.current = ctrl;
     setLlm({ kind: "structure" });
     try {
-      const out = await structureCharacter(settings, { name, description, references: refs.map((r) => r.label) }, ctrl.signal);
+      const out = await structureCharacter(settings, { name, description, references: refs.map((r) => r.label), nsfw }, ctrl.signal);
       setProfile({ ...emptyProfile(), ...out.profile });
       // 説明から整理し直したら、前の外見に足したものは使わない
       setHarvested([]);
@@ -103,7 +111,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     llmAbort.current = ctrl;
     setLlm({ kind: "translate" });
     try {
-      const en = await translateFields(settings, a, keys, ctrl.signal);
+      const en = await translateFields(settings, a, keys, ctrl.signal, nsfw);
       const next = { ...a };
       for (const k of keys) next[k] = { ...a[k], en: en[k] ?? a[k].en };
       setAppearance(next);
@@ -179,7 +187,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     llmAbort.current = ctrl;
     setLlm({ kind: "translate" });
     try {
-      const out = await translateSheetItems(settings, items, ctrl.signal);
+      const out = await translateSheetItems(settings, items, ctrl.signal, nsfw);
       const next = { ...sheet, ...out };
       setSheet(next);
       return next;
@@ -209,7 +217,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
         const def = engineOf(models.engine);
         const used = def.canReference(models) ? refs : [];
         const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text }, def);
-        const negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT) : "";
+        const negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT, nsfw) : "";
         const seed = randomSeed();
         return {
           prompt,
@@ -253,7 +261,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     setError("");
     try {
       // 外見は、採用した候補を描いたときのものを保存する(シートと外見の説明を食い違わせない)
-      const ch = await createCharacter({ profile, sourceJa: description, style, sheet, references: refs, chosen: c, figure: normalizeFigure(figure) });
+      const ch = await createCharacter({ profile, sourceJa: description, style, sheet, references: refs, chosen: c, figure: normalizeFigure(figure), nsfw });
       props.onCreated(ch.id);
     } catch (e) {
       setError(`保存できませんでした:${message(e)}`);
@@ -290,6 +298,13 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
             onChange={(e) => setDescription(e.target.value)}
           />
         </label>
+        <label className="check" style={{ marginBottom: 4 }}>
+          <input type="checkbox" disabled={busy} checked={nsfw} onChange={(e) => toggleNsfw(e.target.checked)} />
+          NSFW
+        </label>
+        <p className="muted small-text" style={{ marginTop: 0 }}>
+          NSFW が OFF のときは、否定のプロンプトに nsfw, nude, explicit を足し、訳すときに表現を一般向けに和らげます。ON のときは足さず、文章のまま訳します。切り替えると、次に描くときに英語を訳し直します。
+        </p>
         <div className="field">
           <span>参照画像(任意)</span>
           <ReferencePicker refs={refs} onChange={setRefs} disabled={busy} warning={refWarning} />

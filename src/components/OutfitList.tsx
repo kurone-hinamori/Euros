@@ -93,6 +93,8 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
   const [name, setName] = useState(o?.name ?? "");
   const [appearance, setAppearance] = useState<Appearance>(() => outfitAppearance(o ?? { outfit: { ja: "", en: "" }, accessories: { ja: "", en: "" } }));
   const [from, setFrom] = useState<EnSource>(() => sourceOf(appearance));
+  /** NSFW が有効か(キャラクターと同じ。OFF なら否定に nsfw などを足し、訳すときは和らげる) */
+  const [nsfw, setNsfw] = useState(o?.nsfw ?? false);
   /** 入れ替えた画像(null は外した、undefined は変えていない) */
   const [image, setImage] = useState<{ bytes: Uint8Array; ext: string; url: string } | null | undefined>();
   const [busy, setBusy] = useState<"translate" | "generate" | "save" | "read" | null>(null);
@@ -114,7 +116,11 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
     [image],
   );
 
-  const dirty = image !== undefined || name !== (o?.name ?? "") || OUTFIT_KEYS.some((k) => appearance[k].ja !== (o?.[k].ja ?? "") || appearance[k].en !== (o?.[k].en ?? ""));
+  const dirty =
+    image !== undefined ||
+    nsfw !== (o?.nsfw ?? false) ||
+    name !== (o?.name ?? "") ||
+    OUTFIT_KEYS.some((k) => appearance[k].ja !== (o?.[k].ja ?? "") || appearance[k].en !== (o?.[k].en ?? ""));
   useLeaveGuard(dirty && busy !== "save" ? "保存していない衣装の変更があります。画面を離れると変更は消えます。" : null);
 
   const pickFile = async (files: FileList | null) => {
@@ -131,6 +137,12 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
   /** 作った画像の1枚を見本にする(見本の URL は作った画像の一覧とは別に持つ) */
   const pickMade = (bytes: Uint8Array) => setImage({ bytes, ext: "png", url: URL.createObjectURL(new Blob([bytes as BlobPart], { type: "image/png" })) });
 
+  /** NSFW を切り替える。訳す決まりが変わるので、日本語のある項目は訳し直すことにする */
+  const toggleNsfw = (v: boolean) => {
+    setNsfw(v);
+    setFrom(Object.fromEntries(OUTFIT_KEYS.map((k) => [k, appearance[k].ja.trim() ? "" : (from[k] ?? "")])));
+  };
+
   /** 日本語を直した項目を英語にする */
   const translate = async (): Promise<Appearance | null> => {
     const keys = staleKeys(appearance, from);
@@ -138,7 +150,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
     setBusy("translate");
     setError("");
     try {
-      const en = await translateFields(props.settings, appearance, keys);
+      const en = await translateFields(props.settings, appearance, keys, undefined, nsfw);
       const next = { ...appearance };
       for (const k of keys) next[k] = { ...appearance[k], en: en[k] ?? appearance[k].en };
       setAppearance(next);
@@ -169,7 +181,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
         count,
         (models) => {
           const def = engineOf(models.engine);
-          return { prompt: outfitImagePrompt(a, style, def), negative: def.negative ? outfitImageNegative() : undefined, width, height, seed: randomSeed(), references: [] };
+          return { prompt: outfitImagePrompt(a, style, def), negative: def.negative ? outfitImageNegative(nsfw) : undefined, width, height, seed: randomSeed(), references: [] };
         },
         (r, i) => {
           addMade(r.png);
@@ -192,9 +204,9 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
     setBusy("save");
     try {
       if (!o) {
-        await createOutfit({ name, outfit: a.outfit, accessories: a.accessories, image: image ?? undefined });
+        await createOutfit({ name, outfit: a.outfit, accessories: a.accessories, image: image ?? undefined, nsfw });
       } else {
-        let next: Outfit = { ...o, name: name.trim() || o.name, outfit: a.outfit, accessories: a.accessories, updatedAt: new Date().toISOString() };
+        let next: Outfit = { ...o, name: name.trim() || o.name, outfit: a.outfit, accessories: a.accessories, nsfw, updatedAt: new Date().toISOString() };
         // 前の画像のファイルは残す(ほかで使っていないかを確かめずに消さない)
         if (image !== undefined) next = await setOutfitImage(next, image);
         await saveOutfit(next);
@@ -273,6 +285,13 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
             <span>名前</span>
             <input disabled={!!busy} placeholder="例)星見学園の制服" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
+          <label className="check">
+            <input type="checkbox" disabled={!!busy} checked={nsfw} onChange={(e) => toggleNsfw(e.target.checked)} />
+            NSFW
+          </label>
+          <p className="muted small-text" style={{ marginTop: 0 }}>
+            NSFW が OFF のときは、否定のプロンプトに nsfw, nude, explicit を足し、訳すときに表現を一般向けに和らげます。ON のときは足さず、文章のまま訳します。切り替えると、次に描くときに英語を訳し直します。
+          </p>
           <AppearanceEditor
             keys={OUTFIT_KEYS}
             appearance={appearance}

@@ -83,6 +83,8 @@ export async function createCharacter(input: {
   chosen: Candidate;
   /** 身長やバスト・ウエスト・ヒップなど(空なら書かない) */
   figure?: Figure;
+  /** NSFW が有効か(既定は false) */
+  nsfw?: boolean;
 }): Promise<Character> {
   const id = newId();
   const now = new Date().toISOString();
@@ -104,6 +106,7 @@ export async function createCharacter(input: {
     revisions: [rev],
     currentRevision: rev.id,
     ...(input.figure ? { figure: input.figure } : {}),
+    nsfw: input.nsfw ?? false,
   };
   await saveCharacter(character);
   return character;

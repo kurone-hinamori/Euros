@@ -61,7 +61,7 @@ refs/<参照画像の id>.<拡張子>
 
 | 項目 | 型 | 説明 |
 |---|---|---|
-| `schemaVersion` | number | いまは `1` |
+| `schemaVersion` | number | いまは `2` |
 | `app` | `"Euros"` | 作ったアプリ |
 | `id` | string | キャラクターの id(英数字・`-`・`_`、64文字まで)。フォルダー名と同じ |
 | `createdAt` / `updatedAt` | string | 作った日時と、最後に保存した日時 |
@@ -74,6 +74,7 @@ refs/<参照画像の id>.<拡張子>
 | `revisions` | Revision[] | シートの版(古い順) |
 | `currentRevision` | string? | 採用中の版の id |
 | `figure` | Figure? | 3D の目安(身長・体型、人ではない登場人物の形と大きさ)。Euros 0.4 から。ないこともある |
+| `nsfw` | boolean? | NSFW が有効か。Euros 0.7.2 で足しました。`false` なら一般向けに描く(否定のプロンプトに nsfw などを足す)。ないときは `false` として扱う |
 
 ### いまのシートの画像
 
@@ -203,7 +204,7 @@ Boreas などが、3D の素体や形の目安を作るための数値です。E
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "app": "Euros",
   "id": "3f9c1a7b2e4d4c8a9b10",
   "createdAt": "2026-11-21T09:30:00.000Z",
@@ -222,7 +223,8 @@ Boreas などが、3D の素体や形の目安を作るための数値です。E
       "modelFiles": { "unet": "moss_image_sft_int8_convrot.safetensors", "clip": "qwen3.5_9b_w4a8_gptq.safetensors", "vae": "flux2-vae_small.safetensors" },
       "seed": 7, "width": 2304, "height": 1536, "method": "fresh", "references": [], "image": "sheets/r1.png" }
   ],
-  "currentRevision": "r1"
+  "currentRevision": "r1",
+  "nsfw": false
 }
 ```
 
@@ -230,11 +232,11 @@ Boreas などが、3D の素体や形の目安を作るための数値です。E
 
 ## 衣装(outfit.json)
 
-Euros 0.2 から、衣装を登録して、ほかのキャラクターに着せられます。衣装は `outfits/<id>/outfit.json` に置きます。形の版は `schemaVersion`(いまは 1)で、キャラクターの版とは別に数えます。
+Euros 0.2 から、衣装を登録して、ほかのキャラクターに着せられます。衣装は `outfits/<id>/outfit.json` に置きます。形の版は `schemaVersion`(いまは 2)で、キャラクターの版とは別に数えます。
 
 | 項目 | 内容 |
 | --- | --- |
-| `schemaVersion` | 衣装の形の版(1) |
+| `schemaVersion` | 衣装の形の版(2) |
 | `app` | いつも `"Euros"` |
 | `id` | 衣装の id(英数字・`-`・`_`、64文字まで) |
 | `createdAt` / `updatedAt` | 作った日時・直した日時(ISO 8601) |
@@ -243,12 +245,13 @@ Euros 0.2 から、衣装を登録して、ほかのキャラクターに着せ�
 | `accessories` | 小物。Appearance の `accessories` と同じ `{ ja, en }`。服装だけの衣装では空の文字列 |
 | `image` | 見本の画像(`refs/<id>.png` など)。ないこともある |
 | `source` | キャラクターから登録したときの `{ characterId, revisionId }`。ないこともある |
+| `nsfw` | NSFW が有効か。Euros 0.7.2 で足しました。キャラクターと同じ(ないときは `false` として扱う) |
 
 着せたキャラクターには、衣装の id は残りません。キャラクターの `appearance` の `outfit`・`accessories` が書き換わり、見本の画像はキャラクターの `refs/` に写して、`use` が `"outfit"`、`label` が `衣装:<名前>` の参照画像になります。衣装をあとで直したり消したりしても、着せたキャラクターは変わりません。
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "app": "Euros",
   "id": "8d2c1e0f4b7a49c3a1e2",
   "createdAt": "2026-11-21T09:00:00.000Z",
@@ -257,7 +260,8 @@ Euros 0.2 から、衣装を登録して、ほかのキャラクターに着せ�
   "outfit": { "ja": "紺色のセーラー服に赤いリボン、黒いローファー", "en": "navy blue sailor school uniform with a red ribbon, black loafers" },
   "accessories": { "ja": "首から下げた古い懐中時計", "en": "an old brass pocket watch hanging from the neck" },
   "image": "refs/5f1a9b2c7d3e4f60a8b1.png",
-  "source": { "characterId": "a1b2c3d4e5f6a7b8c9d0", "revisionId": "r1" }
+  "source": { "characterId": "a1b2c3d4e5f6a7b8c9d0", "revisionId": "r1" },
+  "nsfw": false
 }
 ```
 

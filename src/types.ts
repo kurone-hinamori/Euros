@@ -2,7 +2,7 @@
 // character.json の形。ほかのアプリ(Notos など)も読むので、形を変えるときは
 // CHARACTER_SCHEMA_VERSION を上げ、docs/character-format.md も直す。
 
-export const CHARACTER_SCHEMA_VERSION = 1;
+export const CHARACTER_SCHEMA_VERSION = 2;
 
 /** プロフィール。Notos の CharacterSheet と同じ名前の項目は、同じ意味で使う */
 export interface Profile {
@@ -130,6 +130,8 @@ export interface Character {
   currentRevision?: string;
   /** 3D の目安(Boreas が読む)。v0.4.0 で足した項目なので、ないこともある */
   figure?: Figure;
+  /** NSFW が有効か。v0.7.2 で足した項目なので、前のファイルにはない(読むときに false で補う) */
+  nsfw?: boolean;
 }
 
 // ---------------------------------------------------------------- 3D の目安
@@ -192,7 +194,7 @@ export interface Figure {
 // 登録した衣装(outfits/<id>/outfit.json)。ほかのキャラクターに着せるときに、説明と見本の画像を使う。
 // 形を変えるときは OUTFIT_SCHEMA_VERSION を上げ、docs/character-format.md も直す。
 
-export const OUTFIT_SCHEMA_VERSION = 1;
+export const OUTFIT_SCHEMA_VERSION = 2;
 
 export interface Outfit {
   schemaVersion: number;
@@ -209,6 +211,8 @@ export interface Outfit {
   image?: string;
   /** 登録元のキャラクターと版(キャラクターから登録したとき) */
   source?: { characterId: string; revisionId?: string };
+  /** NSFW が有効か。v0.7.2 で足した項目なので、前のファイルにはない(読むときに false で補う) */
+  nsfw?: boolean;
 }
 
 // ---------------------------------------------------------------- 装備品

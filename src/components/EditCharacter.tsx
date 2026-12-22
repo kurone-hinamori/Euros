@@ -143,6 +143,12 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   const changedFromBase = APPEARANCE_KEYS.filter((k) => appearance[k].ja !== base.appearance[k].ja || appearance[k].en !== base.appearance[k].en);
   const current = chosen >= 0 ? candidates[chosen] : undefined;
 
+  /** NSFW を切り替える。訳す決まりが変わるので、日本語のある項目は訳し直すことにする */
+  const toggleNsfw = (v: boolean) => {
+    setCh({ ...ch, nsfw: v });
+    setFrom(Object.fromEntries(APPEARANCE_KEYS.map((k) => [k, appearance[k].ja.trim() ? "" : (from[k] ?? "")])));
+  };
+
   const runLlm = async <T,>(kind: "instruction" | "translate", f: (signal: AbortSignal) => Promise<T>): Promise<T | null> => {
     setError("");
     const ctrl = new AbortController();
@@ -163,7 +169,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     const text = instruction.trim();
     if (!text) return;
     setNote("");
-    const r = await runLlm("instruction", (signal) => applyInstruction(settings, appearance, text, signal));
+    const r = await runLlm("instruction", (signal) => applyInstruction(settings, appearance, text, signal, ch.nsfw));
     if (!r) return;
     const keys = Object.keys(r.changes) as AppearanceKey[];
     if (!keys.length) {
@@ -257,7 +263,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   const translate = async (a: Appearance): Promise<Appearance | null> => {
     const keys = staleKeys(a, from);
     if (!keys.length) return a;
-    const en = await runLlm("translate", (signal) => translateFields(settings, a, keys, signal));
+    const en = await runLlm("translate", (signal) => translateFields(settings, a, keys, signal, ch.nsfw));
     if (!en) return null;
     const next = { ...a };
     for (const k of keys) next[k] = { ...a[k], en: en[k] ?? a[k].en };
@@ -270,7 +276,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   const translateSheet = async (): Promise<SheetOptions | null> => {
     const items = { expressions: sheet.expressions, details: sheet.details ?? [] };
     if (![...items.expressions, ...items.details].some((x) => x.ja.trim() && !x.en.trim())) return sheet;
-    const out = await runLlm("translate", (signal) => translateSheetItems(settings, items, signal));
+    const out = await runLlm("translate", (signal) => translateSheetItems(settings, items, signal, ch.nsfw));
     if (!out) return null;
     const next = { ...sheet, ...out };
     setSheet(next);
@@ -327,7 +333,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       // いまのシートを元にする描き方は、そのシートの構成のまま。描き直すときは、いまの構成にする
       const layout: SheetLayout = used === "reference" || used === "redraw" ? baseLayout : SHEET_LAYOUT;
       const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
-      const negative = def.negative ? sheetNegative(sh, layout) : "";
+      const negative = def.negative ? sheetNegative(sh, layout, ch.nsfw) : "";
       const refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
       const baseImage = { name: `${ch.id}-${base.id}.png`, bytes: baseBytes };
       return {
@@ -504,6 +510,13 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
 
       <section className="card">
         <h3>描き直し</h3>
+        <label className="check" style={{ display: "inline-flex", marginBottom: 4 }}>
+          <input type="checkbox" disabled={busy} checked={ch.nsfw} onChange={(e) => toggleNsfw(e.target.checked)} />
+          NSFW
+        </label>
+        <p className="muted small-text" style={{ marginTop: 0 }}>
+          NSFW が OFF のときは、否定のプロンプトに nsfw, nude, explicit を足し、訳すときに表現を一般向けに和らげます。ON のときは足さず、文章のまま訳します。切り替えると、次に描くときに英語を訳し直します。保存するまで残りません。
+        </p>
         <div className="methods">
           {METHODS.map((m) => (
             <label key={m.key} className={`method${method === m.key ? " active" : ""}`}>

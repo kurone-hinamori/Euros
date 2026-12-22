@@ -26,6 +26,8 @@ export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (n
   const [url, setUrl] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  /** NSFW はキャラクターのものを引き継ぐ(衣装の説明を訳すときや、見本の画像の否定に使う) */
+  const [nsfw, setNsfw] = useState(!!ch.nsfw);
   const box = crops.find((c) => c.key === crop)?.box;
   const a = rev.appearance;
 
@@ -61,6 +63,7 @@ export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (n
         accessories: a.accessories,
         image: png ? { bytes: png, ext: "png" } : undefined,
         source: { characterId: ch.id, revisionId: rev.id },
+        nsfw,
       });
       props.onDone(o.name);
     } catch (e) {
@@ -82,6 +85,13 @@ export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (n
             <span>名前</span>
             <input disabled={saving} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
+          <label className="check">
+            <input type="checkbox" disabled={saving} checked={nsfw} onChange={(e) => setNsfw(e.target.checked)} />
+            NSFW
+          </label>
+          <p className="muted small-text" style={{ marginTop: 0 }}>
+            キャラクターの NSFW を引き継いでいます。この衣装の説明を訳すときや、見本の画像の否定のプロンプトに使います。
+          </p>
           <div className="field">
             <span>見本の画像</span>
             {crops.map((c) => (

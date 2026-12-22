@@ -473,9 +473,12 @@ export function textChanges(before: string[] | undefined, after: string[] | unde
   return [`rewrite the profile text block at the bottom left to exactly these lines: ${a.join(" / ")}`];
 }
 
-/** シートの否定のプロンプト。構成 2 は文字を描かせるので、文字を消す語は入れない */
-export function sheetNegative(sheet: SheetOptions, layout: SheetLayout = SHEET_LAYOUT): string {
-  return [DEFAULT_NEGATIVE, layout === 1 ? "text, letters, labels, captions" : "", sheet.notHuman ? "person, human, girl, boy, hands, holding" : ""].filter(Boolean).join(", ");
+/** NSFW が OFF なら否定に nsfw などを足し、ON なら既定の否定から nsfw を外す(作品と同じ) */
+const nsfwTerms = (nsfw: boolean) => (nsfw ? DEFAULT_NEGATIVE.replace(/^nsfw,\s*/, "") : `nsfw, nude, explicit, ${DEFAULT_NEGATIVE.replace(/^nsfw,\s*/, "")}`);
+
+/** シートの否定のプロンプト。構成 2 は文字を描かせるので、文字を消す語は入れない。nsfw が OFF なら nsfw などを足す */
+export function sheetNegative(sheet: SheetOptions, layout: SheetLayout = SHEET_LAYOUT, nsfw = false): string {
+  return [nsfwTerms(nsfw), layout === 1 ? "text, letters, labels, captions" : "", sheet.notHuman ? "person, human, girl, boy, hands, holding" : ""].filter(Boolean).join(", ");
 }
 
 // ---------------------------------------------------------------- 衣装だけの画像
@@ -517,9 +520,9 @@ export function outfitImagePrompt(o: Pick<Appearance, "outfit" | "accessories">,
   return JSON.stringify({ summary: { caption: summary }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
 }
 
-/** 衣装の見本の画像の否定のプロンプト */
-export const outfitImageNegative = () =>
-  [DEFAULT_NEGATIVE, "person, human, girl, boy, face, head, skin, hands, arms, legs, thighs, knees, bare legs, mannequin stand, text, letters, labels"].join(", ");
+/** 衣装の見本の画像の否定のプロンプト。nsfw が OFF なら nsfw などを足す */
+export const outfitImageNegative = (nsfw = false) =>
+  [nsfwTerms(nsfw), "person, human, girl, boy, face, head, skin, hands, arms, legs, thighs, knees, bare legs, mannequin stand, text, letters, labels"].join(", ");
 
 // ---------------------------------------------------------------- 装備品だけの画像
 

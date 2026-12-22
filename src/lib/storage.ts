@@ -17,6 +17,8 @@ export const loadCharacter = async (id: string) => {
     appearance: fillAppearance(c.appearance),
     revisions: c.revisions.map((r) => ({ ...r, appearance: fillAppearance(r.appearance) })),
     figure: normalizeFigure(c.figure),
+    // NSFW は v0.7.2 で足した項目
+    nsfw: c.nsfw ?? false,
   };
 };
 export const saveCharacter = (character: Character) => invoke<void>("save_character", { character });
@@ -31,7 +33,11 @@ export const saveFile = (id: string, file: string, bytes: Uint8Array, kind: Kind
 export const loadFile = (id: string, file: string, kind: Kind = "characters") => readLibraryFile(id, file, kind);
 export const deleteFile = (id: string, file: string, kind: Kind = "characters") => invoke<void>("delete_file", { id, file, kind });
 
-export const listOutfits = () => invoke<Outfit[]>("list_outfits");
+/** 衣装も v0.7.2 で NSFW を足したので、前のファイルにはないものを false で補う */
+export const listOutfits = async () => {
+  const list = await invoke<Outfit[]>("list_outfits");
+  return list.map((o) => ({ ...o, nsfw: o.nsfw ?? false }));
+};
 export const saveOutfit = (outfit: Outfit) => invoke<void>("save_outfit", { outfit });
 /** ライブラリの .trash に移す */
 export const deleteOutfit = (id: string) => invoke<void>("delete_outfit", { id });

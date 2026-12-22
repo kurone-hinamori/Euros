@@ -371,7 +371,7 @@ fn delete_file(app: AppHandle, id: String, file: String, kind: Option<String>) -
 // ---------------------------------------------------------------- .euros(受け渡し用の zip)
 
 /// 読み込めるキャラクターの形の版(src/types.ts の CHARACTER_SCHEMA_VERSION)
-const SCHEMA_VERSION: u64 = 1;
+const SCHEMA_VERSION: u64 = 2;
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5000;
@@ -754,7 +754,7 @@ mod tests {
         let file2 = lib.join("new.euros");
         let mut zip = zip::ZipWriter::new(fs::File::create(&file2).unwrap());
         zip.start_file("character.json", o).unwrap();
-        zip.write_all(br#"{"schemaVersion":2,"app":"Euros","id":"c9"}"#).unwrap();
+        zip.write_all(br#"{"schemaVersion":3,"app":"Euros","id":"c9"}"#).unwrap();
         zip.finish().unwrap();
         assert!(import_into(&lib, &file2, None, None).is_err());
         assert!(import_into(&lib, &lib.join("missing.euros"), None, None).is_err());
