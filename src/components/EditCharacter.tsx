@@ -285,11 +285,11 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     return next;
   };
 
-  /** 英語の欄が空の表情と備考の細部を訳す(訳したシートの設定を返す) */
-  const translateSheet = async (): Promise<SheetOptions | null> => {
+  /** 英語の欄が空の表情と備考の細部を訳す(nsfw は訳すときの決まり。訳したシートの設定を返す) */
+  const translateSheet = async (nsfw: boolean): Promise<SheetOptions | null> => {
     const items = { expressions: sheet.expressions, details: sheet.details ?? [] };
     if (![...items.expressions, ...items.details].some((x) => x.ja.trim() && !x.en.trim())) return sheet;
-    const out = await runLlm("translate", (signal) => translateSheetItems(settings, items, signal, ch.nsfw));
+    const out = await runLlm("translate", (signal) => translateSheetItems(settings, items, signal, nsfw));
     if (!out) return null;
     const next = { ...sheet, ...out };
     setSheet(next);
@@ -304,7 +304,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     }
     const a = await translate(appearance);
     if (!a || !base.image) return;
-    const sh = await translateSheet();
+    const sh = await translateSheet(ch.nsfw ?? false);
     if (!sh) return;
     const text = profileLines(profile, normalizeFigure(figure), sh.notHuman);
     let baseBytes: Uint8Array;
@@ -389,11 +389,14 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     setSaving(true);
     setError("");
     try {
+      const nsfw = nsfwOverride ?? ch.nsfw ?? false;
+      // 保存前に、英語の欄が空の表情と備考を、保存する NSFW の決まりで訳す(作品と同じ: 訳せないときは保存しない)
+      const sh = await translateSheet(nsfw);
+      if (!sh) return null;
       const stored = await storeReferences(ch.id, newRefs);
       const { figure: _old, ...rest } = ch;
       const fig = normalizeFigure(figure);
-      const nsfw = nsfwOverride ?? ch.nsfw ?? false;
-      const next: Character = { ...rest, schemaVersion: CHARACTER_SCHEMA_VERSION, nsfw, updatedAt: new Date().toISOString(), profile, style, sheet, references: [...refs, ...stored], ...(fig ? { figure: fig } : {}) };
+      const next: Character = { ...rest, schemaVersion: CHARACTER_SCHEMA_VERSION, nsfw, updatedAt: new Date().toISOString(), profile, style, sheet: sh, references: [...refs, ...stored], ...(fig ? { figure: fig } : {}) };
       await saveCharacter(next);
       setCh(next);
       setSavedNsfw(nsfw);

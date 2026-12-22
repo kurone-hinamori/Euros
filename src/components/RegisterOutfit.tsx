@@ -60,9 +60,11 @@ export function RegisterOutfit(props: { ch: Character; rev: Revision; settings: 
     try {
       let outfit = a.outfit;
       let accessories = a.accessories;
-      // NSFW を切り替えたなら、衣装と小物の説明を新しい決まりで訳し直す(作品と同じ: 訳す決まりが変わったら訳し直す)
-      if (nsfw !== !!ch.nsfw && OUTFIT_KEYS.some((k) => a[k].ja.trim())) {
-        const en = await translateFields(props.settings, a, [...OUTFIT_KEYS], undefined, nsfw);
+      // NSFW を切り替えたなら、衣装と小物の説明を新しい決まりで訳し直す(作品と同じ: 訳す決まりが変わったら訳し直す)。
+      // 日本語のない項目は渡さない(toggleNsfw と同じ絞り方。空欄を LLM が補って訳すのを防ぐ)
+      const keys = OUTFIT_KEYS.filter((k) => a[k].ja.trim());
+      if (nsfw !== !!ch.nsfw && keys.length) {
+        const en = await translateFields(props.settings, a, keys, undefined, nsfw);
         outfit = { ...outfit, en: en.outfit ?? outfit.en };
         accessories = { ...accessories, en: en.accessories ?? accessories.en };
       }
@@ -99,7 +101,7 @@ export function RegisterOutfit(props: { ch: Character; rev: Revision; settings: 
             NSFW
           </label>
           <p className="muted small-text" style={{ marginTop: 0 }}>
-            キャラクターの NSFW を引き継いでいます。切り替えて登録すると、衣装と小物の説明を新しい決まりで訳し直します。見本の画像の否定のプロンプトにも使います。
+            キャラクターの NSFW を引き継いでいます。切り替えて登録すると、衣装と小物の説明を新しい決まりで訳し直します。見本の画像を作り直すときの否定のプロンプトにも使います。
           </p>
           <div className="field">
             <span>見本の画像</span>

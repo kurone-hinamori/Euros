@@ -185,8 +185,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     setWear(null);
   };
 
-  /** 英語の欄が空の表情と備考の細部を訳す(訳したシートの設定を返す) */
-  const translateSheet = async (): Promise<SheetOptions | null> => {
+  /** 英語の欄が空の表情と備考の細部を訳す(nsfw は訳すときの決まり。訳したシートの設定を返す) */
+  const translateSheet = async (nsfw: boolean): Promise<SheetOptions | null> => {
     const items = { expressions: sheet.expressions, details: sheet.details ?? [] };
     if (![...items.expressions, ...items.details].some((x) => x.ja.trim() && !x.en.trim())) return sheet;
     const ctrl = new AbortController();
@@ -211,7 +211,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     // 日本語を直したまま生成すると古い英語で描かれるので、先に訳す
     const a = await translate(appearance);
     if (!a) return;
-    const sh = await translateSheet();
+    const sh = await translateSheet(nsfw);
     if (!sh) return;
     const text = profileLines(profile, normalizeFigure(figure), sh.notHuman);
     const [width, height] = SHEET_SIZE;
@@ -267,8 +267,14 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     setSaving(true);
     setError("");
     try {
+      // 保存前に、英語の欄が空の表情と備考を、候補を描いたときの NSFW の決まりで訳す(作品と同じ: 訳せないときは保存しない)
+      const sh = await translateSheet(c.nsfw);
+      if (!sh) {
+        setSaving(false);
+        return;
+      }
       // 外見は、採用した候補を描いたときのものを保存する(シートと外見の説明を食い違わせない)
-      const ch = await createCharacter({ profile, sourceJa: description, style, sheet, references: refs, chosen: c, figure: normalizeFigure(figure), nsfw: c.nsfw });
+      const ch = await createCharacter({ profile, sourceJa: description, style, sheet: sh, references: refs, chosen: c, figure: normalizeFigure(figure), nsfw: c.nsfw });
       props.onCreated(ch.id);
     } catch (e) {
       setError(`保存できませんでした:${message(e)}`);
