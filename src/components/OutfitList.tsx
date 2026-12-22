@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ask } from "../lib/platform";
 import type { Appearance, Outfit, Settings } from "../types";
+import { OUTFIT_SCHEMA_VERSION } from "../types";
 import { readReference } from "../lib/character";
 import { OUTFIT_KEYS, createOutfit, outfitAppearance, setOutfitImage } from "../lib/outfits";
 import { translateFields } from "../lib/prompts";
@@ -206,7 +207,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
       if (!o) {
         await createOutfit({ name, outfit: a.outfit, accessories: a.accessories, image: image ?? undefined, nsfw });
       } else {
-        let next: Outfit = { ...o, name: name.trim() || o.name, outfit: a.outfit, accessories: a.accessories, nsfw, updatedAt: new Date().toISOString() };
+        let next: Outfit = { ...o, schemaVersion: OUTFIT_SCHEMA_VERSION, name: name.trim() || o.name, outfit: a.outfit, accessories: a.accessories, nsfw, updatedAt: new Date().toISOString() };
         // 前の画像のファイルは残す(ほかで使っていないかを確かめずに消さない)
         if (image !== undefined) next = await setOutfitImage(next, image);
         await saveOutfit(next);
@@ -309,6 +310,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
             imageUrl={shownUrl}
             subject="outfit"
             appearance={appearance}
+            nsfw={nsfw}
             keys={OUTFIT_KEYS}
             disabled={!!busy}
             small

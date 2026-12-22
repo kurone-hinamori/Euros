@@ -46,6 +46,8 @@ export interface Candidate {
   /** シートの構成と、描かせたプロフィールの文字(構成 2) */
   layout: SheetLayout;
   sheetText?: string[];
+  /** 描いたときの NSFW(保存するキャラクターに合わせ、生成時の条件と食い違わせない) */
+  nsfw: boolean;
 }
 
 /** 候補から版を作る */
@@ -130,6 +132,7 @@ export async function addRevision(ch: Character, c: Candidate, extra: Partial<Re
   await saveFile(ch.id, rev.image!, c.png);
   const next: Character = {
     ...ch,
+    schemaVersion: CHARACTER_SCHEMA_VERSION,
     updatedAt: new Date().toISOString(),
     appearance: structuredClone(c.appearance),
     revisions: [...ch.revisions, rev],

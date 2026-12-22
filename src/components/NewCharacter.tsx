@@ -76,6 +76,12 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
   const toggleNsfw = (v: boolean) => {
     setNsfw(v);
     if (appearance) setFrom(Object.fromEntries(APPEARANCE_KEYS.map((k) => [k, appearance[k].ja.trim() ? "" : (from[k] ?? "")])));
+    // 表情と備考も、日本語のあるものは en を消して訳し直す(translateSheet は en が空の項目だけ訳す)
+    setSheet((s) => ({
+      ...s,
+      expressions: s.expressions.map((e) => ({ ...e, en: e.ja.trim() ? "" : e.en })),
+      details: (s.details ?? []).map((d) => ({ ...d, en: d.ja.trim() ? "" : d.en })),
+    }));
   };
 
   const structure = async () => {
@@ -245,6 +251,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
           createdAt: new Date().toISOString(),
           layout: SHEET_LAYOUT,
           sheetText: text,
+          nsfw,
         };
         setCandidates((list) => [...list, c]);
         if (i === 0) setChosen(start);
@@ -261,7 +268,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     setError("");
     try {
       // 外見は、採用した候補を描いたときのものを保存する(シートと外見の説明を食い違わせない)
-      const ch = await createCharacter({ profile, sourceJa: description, style, sheet, references: refs, chosen: c, figure: normalizeFigure(figure), nsfw });
+      const ch = await createCharacter({ profile, sourceJa: description, style, sheet, references: refs, chosen: c, figure: normalizeFigure(figure), nsfw: c.nsfw });
       props.onCreated(ch.id);
     } catch (e) {
       setError(`保存できませんでした:${message(e)}`);
@@ -378,6 +385,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
                     imageUrl={urls[chosen]}
                     subject="character"
                     appearance={appearance}
+                    nsfw={nsfw}
                     keys={[k]}
                     focus={k === "other" ? "" : APPEARANCE_LABEL[k]}
                     label="画像から補う"

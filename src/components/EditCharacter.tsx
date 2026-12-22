@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Appearance, AppearanceKey, Box1000, Character, Equipment, Figure, Outfit, Profile, ReferenceImage, Revision, Settings, SheetLayout, SheetOptions } from "../types";
-import { APPEARANCE_KEYS, APPEARANCE_LABEL, SHEET_LAYOUT } from "../types";
+import { APPEARANCE_KEYS, APPEARANCE_LABEL, CHARACTER_SCHEMA_VERSION, SHEET_LAYOUT } from "../types";
 import { type Candidate, type PendingReference, addRevision, randomSeed, storeReferences } from "../lib/character";
 import { engineOf } from "../lib/comfy";
 import { outfitReference, wearOutfit, wearSummaryEn } from "../lib/outfits";
@@ -88,6 +88,8 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
    */
   const [harvested, setHarvested] = useState<Addition[]>([]);
   const [savedMsg, setSavedMsg] = useState("");
+  /** 保存されている NSFW(読み込み時と保存後)。切り替えて保存しないまま離脱しないと警告するため */
+  const [savedNsfw, setSavedNsfw] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   const llmAbort = useRef<AbortController | null>(null);
   const job = useImageJob(settings);
@@ -98,6 +100,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     loadCharacter(props.id)
       .then((c) => {
         setCh(c);
+        setSavedNsfw(c.nsfw);
         setAppearance(structuredClone(c.appearance));
         setFrom(sourceOf(c.appearance));
         setProfile(c.profile);
@@ -121,7 +124,9 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         ? "Ollama で処理しています。画面を離れると結果は残りません。"
         : candidates.length && !saving
           ? "保存していない候補があります。画面を離れると候補は消えます。"
-          : null,
+          : ch && savedNsfw !== null && ch.nsfw !== savedNsfw
+            ? "NSFW の変更を保存していません。画面を離れると変更は破棄されます。"
+            : null,
   );
 
   if (error && !ch) {
@@ -147,6 +152,14 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   const toggleNsfw = (v: boolean) => {
     setCh({ ...ch, nsfw: v });
     setFrom(Object.fromEntries(APPEARANCE_KEYS.map((k) => [k, appearance[k].ja.trim() ? "" : (from[k] ?? "")])));
+    // 表情と備考も、日本語のあるものは en を消して訳し直す(translateSheet は en が空の項目だけ訳す)
+    setSheet((s) =>
+      s && {
+        ...s,
+        expressions: s.expressions.map((e) => ({ ...e, en: e.ja.trim() ? "" : e.en })),
+        details: (s.details ?? []).map((d) => ({ ...d, en: d.ja.trim() ? "" : d.en })),
+      },
+    );
   };
 
   const runLlm = async <T,>(kind: "instruction" | "translate", f: (signal: AbortSignal) => Promise<T>): Promise<T | null> => {
@@ -363,6 +376,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         createdAt: new Date().toISOString(),
         layout,
         ...(layout === 2 ? { sheetText: text } : {}),
+        nsfw: ch.nsfw ?? false,
       };
       const m: Method = used;
       setCandidates((list) => [...list, { c, method: m, boxes: m === "redraw" ? boxes : undefined, instructionJa }]);
@@ -370,17 +384,19 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     });
   };
 
-  /** プロフィール・画風・表情・参照画像を保存する(シートは変えない) */
-  const saveInfo = async (): Promise<Character | null> => {
+  /** プロフィール・画風・表情・参照画像を保存する(シートは変えない)。nsfwOverride は、候補を採用するとき、生成時の NSFW を合わせるため */
+  const saveInfo = async (nsfwOverride?: boolean): Promise<Character | null> => {
     setSaving(true);
     setError("");
     try {
       const stored = await storeReferences(ch.id, newRefs);
       const { figure: _old, ...rest } = ch;
       const fig = normalizeFigure(figure);
-      const next: Character = { ...rest, updatedAt: new Date().toISOString(), profile, style, sheet, references: [...refs, ...stored], ...(fig ? { figure: fig } : {}) };
+      const nsfw = nsfwOverride ?? ch.nsfw ?? false;
+      const next: Character = { ...rest, schemaVersion: CHARACTER_SCHEMA_VERSION, nsfw, updatedAt: new Date().toISOString(), profile, style, sheet, references: [...refs, ...stored], ...(fig ? { figure: fig } : {}) };
       await saveCharacter(next);
       setCh(next);
+      setSavedNsfw(nsfw);
       setRefs(next.references);
       setNewRefs([]);
       return next;
@@ -392,10 +408,10 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     }
   };
 
-  /** 候補を新しい版として採用して保存する */
+  /** 候補を新しい版として採用して保存する(キャラクターの NSFW は、候補を描いたときの条件に合わせる) */
   const adopt = async () => {
     if (!current) return;
-    const info = await saveInfo();
+    const info = await saveInfo(current.c.nsfw);
     if (!info) return;
     setSaving(true);
     try {
@@ -515,7 +531,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
           NSFW
         </label>
         <p className="muted small-text" style={{ marginTop: 0 }}>
-          NSFW が OFF のときは、否定のプロンプトに nsfw, nude, explicit を足し、訳すときに表現を一般向けに和らげます。ON のときは足さず、文章のまま訳します。切り替えると、次に描くときに英語を訳し直します。保存するまで残りません。
+          NSFW が OFF のときは、否定のプロンプトに nsfw, nude, explicit を足し、訳すときに表現を一般向けに和らげます。ON のときは足さず、文章のまま訳します。切り替えると、次に描くときに英語を訳し直します。変更は「プロフィール・設定・参照画像を保存」で保存されます。
         </p>
         <div className="methods">
           {METHODS.map((m) => (
@@ -578,6 +594,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
                   候補 {chosen + 1} のプロンプト({METHODS.find((m) => m.key === current.method)?.label} · seed {current.c.seed})
                 </summary>
                 <pre className="mono">{current.c.prompt}</pre>
+                {current.c.negative && <pre className="mono">否定:{current.c.negative}</pre>}
               </details>
             )}
             <div className="row" style={{ marginTop: 12, marginBottom: 0 }}>
@@ -616,6 +633,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
                   imageUrl={current ? urls[chosen] : baseUrl}
                   subject="character"
                   appearance={appearance}
+                  nsfw={ch.nsfw}
                   keys={[k]}
                   focus={k === "other" ? "" : APPEARANCE_LABEL[k]}
                   label="画像から補う"

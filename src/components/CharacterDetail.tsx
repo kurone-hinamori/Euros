@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ask } from "../lib/platform";
 import type { Character, Revision, Settings } from "../types";
-import { APPEARANCE_KEYS, APPEARANCE_LABEL } from "../types";
+import { APPEARANCE_KEYS, APPEARANCE_LABEL, CHARACTER_SCHEMA_VERSION } from "../types";
 import { engineOf } from "../lib/comfy";
 import { figureText } from "../lib/figure";
 import { deleteCharacter, loadCharacter, saveCharacter } from "../lib/storage";
@@ -103,7 +103,7 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
   if (!ch) return null;
 
   const update = async (next: Character) => {
-    const saved = { ...next, updatedAt: new Date().toISOString() };
+    const saved = { ...next, schemaVersion: CHARACTER_SCHEMA_VERSION, updatedAt: new Date().toISOString() };
     setCh(saved);
     try {
       await saveCharacter(saved);
@@ -183,6 +183,7 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
           key={shown.id}
           ch={ch}
           rev={shown}
+          settings={props.settings}
           onClose={() => setRegistering(null)}
           onDone={(name) => {
             setRegistering(null);
@@ -278,6 +279,7 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
               imageUrl={isCurrent && !pair.length ? sheetUrl : undefined}
               subject="character"
               appearance={ch.appearance}
+              nsfw={ch.nsfw}
               keys={SUGGEST_KEYS}
               onApply={async (adds) => {
                 await update({ ...ch, appearance: applyAdditions(ch.appearance, adds) });

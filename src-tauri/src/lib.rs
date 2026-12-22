@@ -759,4 +759,30 @@ mod tests {
         assert!(import_into(&lib, &file2, None, None).is_err());
         assert!(import_into(&lib, &lib.join("missing.euros"), None, None).is_err());
     }
+
+    #[test]
+    fn imports_schema_v2_with_nsfw() {
+        // v0.7.1 で nsfw が足された(schemaVersion 2)。インポートが成功し、nsfw もそのまま写ること
+        use std::io::Write;
+        let lib = temp("v2");
+        let file = lib.join("v2.euros");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&file).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        let c = json!({ "schemaVersion": 2, "app": "Euros", "id": "c1", "nsfw": true,
+            "profile": { "name": "しずく" },
+            "revisions": [{ "id": "r1", "image": "sheets/r1.png" }], "currentRevision": "r1" });
+        zip.start_file("character.json", o).unwrap();
+        zip.write_all(serde_json::to_string(&c).unwrap().as_bytes()).unwrap();
+        zip.start_file("sheets/r1.png", o).unwrap();
+        zip.write_all(b"png").unwrap();
+        zip.finish().unwrap();
+
+        let r = import_into(&lib, &file, None, None).unwrap();
+        assert_eq!(r["status"], "imported");
+        let imported: Value = serde_json::from_str(&fs::read_to_string(lib.join("characters/c1/character.json")).unwrap()).unwrap();
+        assert_eq!(imported["schemaVersion"], json!(2));
+        // nsfw はそのまま写る(変換しない)
+        assert_eq!(imported["nsfw"], json!(true));
+        assert_eq!(fs::read(lib.join("characters/c1/sheets/r1.png")).unwrap(), b"png");
+    }
 }

@@ -79,6 +79,8 @@ export function ImageSuggest(props: {
   focus?: string;
   /** ボタンの文字 */
   label?: string;
+  /** NSFW が ON なら、性的な表現はそのままで補う(訳すときと同じ決まり) */
+  nsfw?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [found, setFound] = useState<Addition[] | null>(null);
@@ -121,6 +123,7 @@ export function ImageSuggest(props: {
           appearance: props.appearance,
           keys: props.keys,
           focus,
+          nsfw: props.nsfw,
         },
         c.signal,
       );

@@ -263,7 +263,7 @@ const LOOK_AT: Record<ImageSubject, string> = {
  */
 export async function findMissingDetails(
   s: Settings,
-  input: { image: string; subject: ImageSubject; appearance: Appearance; keys: readonly AppearanceKey[]; focus?: string },
+  input: { image: string; subject: ImageSubject; appearance: Appearance; keys: readonly AppearanceKey[]; focus?: string; nsfw?: boolean },
   signal?: AbortSignal,
 ): Promise<Addition[]> {
   const keys = input.keys;
@@ -299,7 +299,8 @@ ${SUBJECT_TEXT[input.subject]}
 
 出力は JSON の additions です。それぞれ key、ja、en を持ちます。
 - en は画像生成に使う英語の語句(例:"a small silver star-shaped clip on the left side of the bangs")。色は明るさまで、長さや位置は体の部分で書く。
-- ja は en と同じ内容の短い日本語(例:「前髪の左に小さな銀の星の髪留め」)。`,
+- ja は en と同じ内容の短い日本語(例:「前髪の左に小さな銀の星の髪留め」)。
+${input.nsfw ? NSFW_RULE.on : NSFW_RULE.off}`,
       },
       { role: "user", content: `いまの説明:\n${current}\n\n絵から書き出したデザイン:\n${seen}` },
     ],

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import type { Box1000, Character, Revision } from "../types";
-import { createOutfit, cropImage, outfitNameOf } from "../lib/outfits";
+import type { Box1000, Character, Revision, Settings } from "../types";
+import { OUTFIT_KEYS, createOutfit, cropImage, outfitNameOf } from "../lib/outfits";
+import { translateFields } from "../lib/prompts";
 import { sheetRegions } from "../lib/sheet";
 import { loadFile } from "../lib/storage";
 
@@ -17,7 +18,7 @@ function cropsOf(layout: Revision["layout"]): { key: string; label: string; box?
 }
 
 /** キャラクターのシートから、衣装を登録する */
-export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (name: string) => void; onClose: () => void }) {
+export function RegisterOutfit(props: { ch: Character; rev: Revision; settings: Settings; onDone: (name: string) => void; onClose: () => void }) {
   const { ch, rev } = props;
   const [name, setName] = useState(outfitNameOf(ch));
   const crops = cropsOf(rev.layout);
@@ -57,10 +58,18 @@ export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (n
     setSaving(true);
     setError("");
     try {
+      let outfit = a.outfit;
+      let accessories = a.accessories;
+      // NSFW を切り替えたなら、衣装と小物の説明を新しい決まりで訳し直す(作品と同じ: 訳す決まりが変わったら訳し直す)
+      if (nsfw !== !!ch.nsfw && OUTFIT_KEYS.some((k) => a[k].ja.trim())) {
+        const en = await translateFields(props.settings, a, [...OUTFIT_KEYS], undefined, nsfw);
+        outfit = { ...outfit, en: en.outfit ?? outfit.en };
+        accessories = { ...accessories, en: en.accessories ?? accessories.en };
+      }
       const o = await createOutfit({
         name,
-        outfit: a.outfit,
-        accessories: a.accessories,
+        outfit,
+        accessories,
         image: png ? { bytes: png, ext: "png" } : undefined,
         source: { characterId: ch.id, revisionId: rev.id },
         nsfw,
@@ -90,7 +99,7 @@ export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (n
             NSFW
           </label>
           <p className="muted small-text" style={{ marginTop: 0 }}>
-            キャラクターの NSFW を引き継いでいます。この衣装の説明を訳すときや、見本の画像の否定のプロンプトに使います。
+            キャラクターの NSFW を引き継いでいます。切り替えて登録すると、衣装と小物の説明を新しい決まりで訳し直します。見本の画像の否定のプロンプトにも使います。
           </p>
           <div className="field">
             <span>見本の画像</span>
