@@ -511,6 +511,38 @@ export function fitHeights(a: Artwork, cat: ArtCatalog): { boxes: ArtBox[]; heig
   };
 }
 
+/** 全身の立ち姿の枠で、顔まわりの説明に使う語数の目安 */
+const HEAD_WORDS = { hair: 28, eyes: 6, face: 8 } as const;
+
+/** 文の途中で切らずに、語数の目安まで前から使う(最初の文は必ず残す) */
+function leadSentences(text: string, max: number): string {
+  let words = 0;
+  const out: string[] = [];
+  for (const s of text.trim().split(/(?<=\.)\s+/)) {
+    words += s.split(/\s+/).length;
+    if (out.length && words > max) break;
+    out.push(s);
+  }
+  return out.join(" ");
+}
+
+/**
+ * 全身の立ち姿の枠では、髪・目・顔の説明を短くする。瞳のハイライトやまつ毛まで細かく書くと、
+ * 頭だけが何倍にも大きくなったり、同じ人物の頭が2つ描かれたりした(全身では、その細部は見えない)
+ */
+function shortenHead(a: Appearance): Appearance {
+  const next = { ...a };
+  for (const k of ["hair", "eyes", "face"] as const) next[k] = { ...a[k], en: leadSentences(a[k].en, HEAD_WORDS[k]) };
+  return next;
+}
+
+/** 全身の立ち姿になる、縦長の枠 */
+function isStanding(b: ArtBox, aspect: Artwork["aspect"]): boolean {
+  const [w, h] = ART_SIZE[aspect];
+  const [y0, x0, y1, x1] = b.bbox;
+  return (y1 - y0) * h >= 1.8 * (x1 - x0) * w;
+}
+
 /** 枠を描くための中身。name は画面と履歴に出す配役 */
 export interface ResolvedBox {
   box: ArtBox;
@@ -521,7 +553,7 @@ export interface ResolvedBox {
 }
 
 /** 人物の枠の外見と配役 */
-function resolveCharacter(b: ArtBox, cat: ArtCatalog, style = ""): { appearance: string; who: string; name: string; problem?: string } {
+function resolveCharacter(b: ArtBox, cat: ArtCatalog, style = "", standing = false): { appearance: string; who: string; name: string; problem?: string } {
   const src = b.character ?? {};
   let appearance: Appearance | null = null;
   let who = "a person";
@@ -554,7 +586,7 @@ function resolveCharacter(b: ArtBox, cat: ArtCatalog, style = ""): { appearance:
     if (appearance) appearance = { ...appearance, outfit: { ja: b.outfit.text.ja, en: b.outfit.text.en }, accessories: { ja: "", en: "" } };
     else who = `${who}, wearing ${trimDot(b.outfit.text.en)}`;
   }
-  return { appearance: appearance ? appearanceText(appearance) : "", who, name: outfitName ? `${name}(${outfitName})` : name };
+  return { appearance: appearance ? appearanceText(standing ? shortenHead(appearance) : appearance) : "", who, name: outfitName ? `${name}(${outfitName})` : name };
 }
 
 /** 枠ごとの説明を作る */
@@ -566,7 +598,7 @@ export function resolveBoxes(a: Artwork, cat: ArtCatalog): ResolvedBox[] {
       return { box: b, caption: `${action || "Text"}, ${placeOf(b.bbox)}`, name: `文字:${text.slice(0, 12)}`, ...(text ? {} : { problem: "描く文字を書いてください" }) };
     }
     if (b.kind === "object") return { box: b, caption: `${action}, ${placeOf(b.bbox)}`, name: `物:${b.action.ja.slice(0, 12)}`, ...(action ? {} : { problem: "描く物を書いてください" }) };
-    const r = resolveCharacter(b, cat, a.style);
+    const r = resolveCharacter(b, cat, a.style, isStanding(b, a.aspect));
     const caption = [`${r.who.charAt(0).toUpperCase()}${r.who.slice(1)}${action ? `, ${action}` : ""}, ${placeOf(b.bbox)}.`, r.appearance].filter(Boolean).join(" ");
     return { box: b, caption, name: r.name, problem: r.problem };
   });
