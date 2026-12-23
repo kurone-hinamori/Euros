@@ -101,6 +101,12 @@ export interface EngineDef {
 
 const round = (v: number, step: number) => Math.round(v / step) * step;
 
+/**
+ * MOSS-Image に渡す参照画像の合計(MP)。GPU のメモリを枚数と大きさに比例して使い、
+ * VRAM 16GB では約1MPを3枚までは描けたが、4枚でメモリ不足になった
+ */
+const MOSS_REFERENCE_MP = 3;
+
 /** MOSS-Image(公式テンプレートの MOSS-Image: Text to Image / Image Edit と同じ設定) */
 const moss: EngineDef = {
   id: "moss",
@@ -156,7 +162,8 @@ const moss: EngineDef = {
     if (r.references.length && m.lora) {
       g.lora = { class_type: "LoraLoaderModelOnly", inputs: { model: ["unet", 0], lora_name: m.lora, strength_model: 1 } };
       g.slg = { class_type: "SkipLayerGuidanceDiTSimple", inputs: { model: ["lora", 0], double_layers: "", single_layers: "22", start_percent: 0, end_percent: 1 } };
-      const images = Object.fromEntries(r.references.map((name, i) => [`images.image_${i}`, referenceNode(g, `ref${i}`, name, 16)]));
+      const mp = Math.min(1, Math.floor((MOSS_REFERENCE_MP / r.references.length) * 100) / 100);
+      const images = Object.fromEntries(r.references.map((name, i) => [`images.image_${i}`, referenceNode(g, `ref${i}`, name, 16, mp)]));
       const encode = (text: string) => ({
         class_type: "TextEncodeMOSSImageEdit",
         inputs: { clip: ["clip", 0], prompt: text, edit_format: "Moss-Image-Edit", image_strength: 1, vae: ["vae", 0], ...images },

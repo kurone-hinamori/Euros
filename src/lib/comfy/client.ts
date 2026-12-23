@@ -253,6 +253,9 @@ async function runAndWait(s: Url, workflow: Graph, signal: AbortSignal, onProgre
     if (h) {
       if (h.status?.status_str !== "success") {
         const e = h.status?.messages?.find(([k]) => k === "execution_error")?.[1];
+        if (/out of memory/i.test(e?.exception_message ?? "")) {
+          throw new Error("画像を作れませんでした:ComfyUI の GPU のメモリが足りません。参照画像を減らすか、GPU を使っているほかのソフトを終了して、もう一度作ってください。");
+        }
         throw new Error(`画像を作れませんでした:${e?.exception_message?.trim() ?? "ComfyUI のログを確認してください"}`);
       }
       return { entry: h, id };

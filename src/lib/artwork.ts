@@ -254,6 +254,16 @@ const promptAge = (age: string) => parseAge(age) ?? Math.min(...(normalize(age).
 
 const bothTexts = (t: { ja: string; en: string } | undefined) => (t ? `${t.ja}\n${t.en}` : "");
 
+/** 幼い見た目の言葉がないか確かめる、人物の欄 */
+const characterFields = (name: string, p: Character["profile"], a: Appearance): [string, string][] => [
+  [`「${name}」の立場・職業`, p.role ?? ""],
+  [`「${name}」の種族`, p.species ?? ""],
+  ...APPEARANCE_KEYS.filter((k) => k !== "equipment").map((k): [string, string] => [`「${name}」の外見の「${APPEARANCE_LABEL[k]}」`, bothTexts(a[k])]),
+];
+
+/** 子供のような頭身の絵になる塗り方 */
+const childlikeStyle = (style: string) => /chibi|ちび|デフォルメ/i.test(normalize(style));
+
 /**
  * この作品で NSFW を使えない理由(使えるなら null)。
  * 描く人物が全員、18歳以上とはっきり分かるときだけ使える(登録したキャラクターはプロフィール、文章の人物は枠の年齢の欄を見る)。
@@ -274,15 +284,11 @@ export function nsfwBlock(a: Artwork, cat: ArtCatalog): string | null {
     if (!c) return "見つからないキャラクターがいるので、年齢を確かめられません";
     const name = c.profile.name || "名前のないキャラクター";
     if (!isAdultAge(c.profile.age)) return `「${name}」が18歳未満か、年齢がはっきりしません(「25」「25歳」のように、数字だけで書いてください)`;
-    const found = findMinor([
-      [`「${name}」の立場・職業`, c.profile.role ?? ""],
-      [`「${name}」の種族`, c.profile.species ?? ""],
-      ...APPEARANCE_KEYS.filter((k) => k !== "equipment").map((k): [string, string] => [`「${name}」の外見の「${APPEARANCE_LABEL[k]}」`, bothTexts(c.appearance[k])]),
-    ]);
+    const found = findMinor(characterFields(name, c.profile, c.appearance));
     if (found) return found;
   }
   const bg = a.background.id ? cat.backgrounds[a.background.id] : undefined;
-  if (/chibi|ちび|デフォルメ/i.test(normalize(a.style))) return "塗り方が、子供のような頭身の絵(ちびキャラ)になっています";
+  if (childlikeStyle(a.style)) return "塗り方が、子供のような頭身の絵(ちびキャラ)になっています";
   const kinds = { character: "人物", object: "物", text: "文字" } as Record<string, string>;
   return findMinor([
     ["塗り方", a.style],
@@ -427,8 +433,16 @@ export function adultText(p: Character["profile"], figure: Character["figure"], 
     : `${stature}${who} with ${face} and adult body proportions, about ${heads} heads tall`;
 }
 
-/** 衣装の説明がないとき、体型を確かめる競技ウェアを着せてよいか。大人と分かり(adult は adultText の結果)、外見に幼い見た目の言葉がない人物だけ */
-export const bodyWearOk = (adult: string, a: Appearance): boolean => !!adult && !APPEARANCE_KEYS.some((k) => minorHint(bothTexts(a[k])));
+/** 衣装の説明がないとき、体型を確かめる競技ウェアを着せてよいか。大人と分かり(adult は adultText の結果)、NSFW の確かめと同じ欄と、シートに描く物に、幼い見た目の言葉がない人物だけ */
+export const bodyWearOk = (adult: string, p: Character["profile"], a: Appearance, style: string, sheet: Character["sheet"]): boolean =>
+  !!adult &&
+  !childlikeStyle(style) &&
+  !findMinor([
+    ["塗り方", style],
+    ...characterFields("", p, a),
+    ["装備品", bothTexts(a.equipment)],
+    ...[...(sheet.expressions ?? []), ...(sheet.details ?? [])].map((x): [string, string] => ["シート", bothTexts(x)]),
+  ]);
 
 /** 文章に書いてある身長(cm)。なければ undefined */
 function cmIn(text: string): number | undefined {

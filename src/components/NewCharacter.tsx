@@ -210,7 +210,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
         const def = engineOf(models.engine);
         const used = def.canReference(models) ? refs : [];
         const adult = adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height, a.body);
-        const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text, adult, bodyWear: bodyWearOk(adult, a) }, def);
+        const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh) }, def);
         const negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT, adult) : "";
         const seed = randomSeed();
         return {
@@ -301,7 +301,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
           {wear && (
             <div className="row" style={{ marginBottom: 6 }}>
               <strong>{wear.outfit.name}</strong>
-              <span className="muted small-text">{wear.refId ? "衣装と小物の説明を書き換え、見本の画像を参照します" : "衣装と小物の説明を書き換えます(見本の画像はありません)"}</span>
+              <span className="muted small-text">{wear.refId ? "衣装と小物の説明を書き換え、見本の画像を参照します" : "衣装と小物の説明を書き換えます"}</span>
               <button className="small ghost" disabled={busy} onClick={takeOff}>
                 外す
               </button>
@@ -314,7 +314,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
           {carry.map((c, i) => (
             <div key={c.item.id} className="row" style={{ marginBottom: 6 }}>
               <strong>{c.item.name}</strong>
-              <span className="muted small-text">{c.refId ? "装備品の説明に入れ、見本の画像を参照します" : "装備品の説明に入れます(見本の画像はありません)"}</span>
+              <span className="muted small-text">{c.refId ? "装備品の説明に入れ、見本の画像を参照します" : "装備品の説明に入れます"}</span>
               <button className="small ghost" disabled={busy} onClick={() => dropEquipment(i)}>
                 外す
               </button>

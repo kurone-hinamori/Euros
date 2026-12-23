@@ -4,8 +4,8 @@ import type { PendingReference } from "./character";
 import { withEquipmentShape } from "./figure";
 import { loadFile, newId, saveEquipment, saveFile } from "./storage";
 
-// 登録した装備品。キャラクターに持たせるときは、外見の装備品(equipment)に説明を足すか入れ替え、
-// 見本の画像を「装備品だけ」の参照画像として足す。
+// 登録した装備品。キャラクターに持たせるときは、外見の装備品(equipment)に説明を足すか入れ替える。
+// 見本の画像は、説明がないときだけ「装備品だけ」の参照画像として足す。
 
 /** 持たせ方。add はいまの装備品に足す、replace はいまの装備品と持ち替える */
 export type EquipMode = "add" | "replace";
@@ -71,9 +71,12 @@ export function equip(a: Appearance, e: Equipment, mode: EquipMode): { next: App
 export const equipSummaryEn = (e: Equipment, mode: EquipMode) =>
   mode === "replace" ? `change the handheld equipment to: ${trimDot(e.description.en)}` : `add this handheld equipment: ${trimDot(e.description.en)}`;
 
-/** 装備品の見本の画像を、「装備品だけ」の参照画像にする(画像がなければ null) */
+/**
+ * 装備品の見本の画像を、「装備品だけ」の参照画像にする(画像がなければ null)。
+ * 説明があれば使わない(衣装と同じく、参照画像があると MOSS-Image のシートが崩れやすい)
+ */
 export async function equipmentReference(e: Equipment): Promise<PendingReference | null> {
-  if (!e.image) return null;
+  if (!e.image || e.description.ja.trim() || e.description.en.trim()) return null;
   const bytes = await loadFile(e.id, e.image, "equipment");
   const ext = e.image.split(".").pop()!.toLowerCase();
   return { id: newId(), label: `装備品:${e.name}`, use: "equipment", ext, bytes };

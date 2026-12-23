@@ -4,6 +4,7 @@ import { APPEARANCE_KEYS, APPEARANCE_LABEL, SHEET_LAYOUT } from "../types";
 import { type Candidate, type PendingReference, addRevision, randomSeed, storeReferences } from "../lib/character";
 import { engineOf } from "../lib/comfy";
 import { outfitReference, wearOutfit, wearSummaryEn } from "../lib/outfits";
+import { type EditStep, liveSummaries, supersededRefs, usableSavedRefs } from "../lib/editSteps";
 import { type EquipMode, equip, equipSummaryEn, equipmentReference } from "../lib/equipment";
 import { applyInstruction, translateFields, translateSheetItems } from "../lib/prompts";
 import { adultText, bodyWearOk } from "../lib/artwork";
@@ -38,13 +39,10 @@ const METHODS: { key: Method; label: string; desc: string }[] = [
 ];
 
 /** このセッションで反映した修正指示(取り消せるよう、変える前の値を持つ) */
-interface Applied {
+interface Applied extends EditStep {
   ja: string;
-  summaryEn: string;
   before: Partial<Record<AppearanceKey, Appearance[AppearanceKey]>>;
   after: Partial<Record<AppearanceKey, Appearance[AppearanceKey]>>;
-  /** 衣装に着替えたときに足した参照画像(取り消すと外す) */
-  refId?: string;
 }
 
 /** 生成した候補と、その描き方 */
@@ -111,6 +109,9 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   }, [props.id]);
 
   const base = ch?.revisions.find((r) => r.id === ch.currentRevision) ?? ch?.revisions[ch.revisions.length - 1];
+  // 前に着た衣装の見本は、取り消したときに戻せるよう残しておき、描くときと保存するときは使わない
+  const superseded = supersededRefs(applied);
+  const liveRefs = newRefs.filter((r) => !superseded.has(r.id));
   const baseUrl = useFileUrl(props.id, base?.image);
   const urls = useMemo(() => candidates.map((x) => URL.createObjectURL(new Blob([x.c.png as BlobPart], { type: "image/png" }))), [candidates]);
   useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
@@ -184,7 +185,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     if (r.note) setNote(r.note);
   };
 
-  /** 登録した衣装に着替える。修正指示の1つとして扱い、見本の画像を参照画像に足す */
+  /** 登録した衣装に着替える。修正指示の1つとして扱い、説明を書き換える(説明がない衣装だけ、見本の画像を参照画像に足す) */
   const wear = async (o: Outfit) => {
     setError("");
     setNote("");
@@ -207,11 +208,11 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     }
     setAppearance(next);
     setFrom({ ...from, ...Object.fromEntries(keys.map((k) => [k, next[k].ja])) });
-    setApplied([...applied, { ja: `衣装「${o.name}」に着替える`, summaryEn: wearSummaryEn(o, keys), before, after, refId: ref?.id }]);
+    setApplied([...applied, { ja: `衣装「${o.name}」に着替える`, summaryEn: wearSummaryEn(o, keys), before, after, kind: "wear", refId: ref?.id }]);
     if (ref) setNewRefs([...newRefs, ref]);
   };
 
-  /** 登録した装備品を持たせる。修正指示の1つとして扱い、見本の画像を参照画像に足す */
+  /** 登録した装備品を持たせる。修正指示の1つとして扱い、説明を書き換える(説明がない装備品だけ、見本の画像を参照画像に足す) */
   const equipItem = async (e: Equipment) => {
     setError("");
     setNote("");
@@ -236,6 +237,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         summaryEn: equipSummaryEn(e, mode),
         before: { equipment: appearance.equipment },
         after: { equipment: next.equipment },
+        kind: mode === "replace" ? "equip_replace" : "equip_add",
         refId: ref?.id,
       },
     ]);
@@ -293,14 +295,14 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     let savedRefBytes: { r: ReferenceImage; bytes: Uint8Array }[] = [];
     try {
       baseBytes = await loadFile(ch.id, base.image);
-      if (useRefs) savedRefBytes = await Promise.all(refs.map(async (r) => ({ r, bytes: await loadFile(ch.id, r.file) })));
+      if (useRefs) savedRefBytes = await Promise.all(usableSavedRefs(refs, applied).map(async (r) => ({ r, bytes: await loadFile(ch.id, r.file) })));
     } catch (e) {
       setError(`いまのシートを読めませんでした:${message(e)}`);
       return;
     }
     const [width, height] = [base.width, base.height];
     const changesEn = [
-      ...applied.map((x) => x.summaryEn).filter(Boolean),
+      ...liveSummaries(applied),
       // 指示ではなく直接直した項目も伝える
       ...changedFromBase.filter((k) => !applied.some((x) => k in x.after)).map((k) => `${k}: ${a[k].en}`),
       // 画風と表情を変えたときも伝える(MOSS-Image で直すときは、変える所しか伝えないため)
@@ -322,13 +324,13 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       const seed = used === "same_seed" ? base.seed : randomSeed();
       const extra =
         canRef && used !== "redraw"
-          ? [...savedRefBytes.map((x) => ({ id: x.r.id, use: x.r.use, name: x.r.file.split("/").pop()!, bytes: x.bytes })), ...newRefs.map((x) => ({ id: x.id, use: x.use, name: `${x.id}.${x.ext}`, bytes: x.bytes }))]
+          ? [...savedRefBytes.map((x) => ({ id: x.r.id, use: x.r.use, name: x.r.file.split("/").pop()!, bytes: x.bytes })), ...liveRefs.map((x) => ({ id: x.id, use: x.use, name: `${x.id}.${x.ext}`, bytes: x.bytes }))]
           : [];
       const withBase = used === "reference";
       // いまのシートを元にする描き方は、そのシートの構成のまま。描き直すときは、いまの構成にする
       const layout: SheetLayout = used === "reference" || used === "redraw" ? baseLayout : SHEET_LAYOUT;
       const adult = layout === 2 ? adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height, a.body) : "";
-      const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, adult, bodyWear: bodyWearOk(adult, a), base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
+      const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh), base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
       const negative = def.negative ? sheetNegative(sh, layout, adult) : "";
       const refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
       const baseImage = { name: `${ch.id}-${base.id}.png`, bytes: baseBytes };
@@ -371,7 +373,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     setSaving(true);
     setError("");
     try {
-      const stored = await storeReferences(ch.id, newRefs);
+      const stored = await storeReferences(ch.id, liveRefs);
       const { figure: _old, ...rest } = ch;
       const fig = normalizeFigure(figure);
       const next: Character = { ...rest, updatedAt: new Date().toISOString(), profile, style, sheet, references: [...refs, ...stored], ...(fig ? { figure: fig } : {}) };
@@ -653,7 +655,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       <details className="card">
         <summary>
           <h3 style={{ display: "inline" }}>参照画像</h3>
-          <span className="muted"> — {refs.length + newRefs.length} 枚</span>
+          <span className="muted"> — {refs.length + liveRefs.length} 枚</span>
         </summary>
         <div style={{ marginTop: 12 }}>
           {refs.length > 0 && (
@@ -670,7 +672,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
               ))}
             </div>
           )}
-          <ReferencePicker refs={newRefs} onChange={setNewRefs} disabled={busy} />
+          <ReferencePicker refs={liveRefs} onChange={(n) => setNewRefs([...newRefs.filter((r) => superseded.has(r.id)), ...n])} disabled={busy} />
           <label className="check" style={{ marginTop: 8 }}>
             <input type="checkbox" checked={useRefs} disabled={busy} onChange={(e) => setUseRefs(e.target.checked)} />
             描き直すときに、登録済みの参照画像も使う(新しく足した画像はいつも使います)

@@ -40,9 +40,9 @@ export function redrawComposite(g: Graph, image: Link, w: number, h: number, box
   return ["redrawComp", 0];
 }
 
-/** 参照する画像を読み込み、約1MPにそろえる */
-export function referenceNode(g: Graph, id: string, image: string, steps: number): Link {
+/** 参照する画像を読み込み、大きさ(既定は約1MP)をそろえる */
+export function referenceNode(g: Graph, id: string, image: string, steps: number, megapixels = 1): Link {
   g[id] = { class_type: "LoadImage", inputs: { image } };
-  g[`${id}Scaled`] = { class_type: "ImageScaleToTotalPixels", inputs: { image: [id, 0], upscale_method: "lanczos", megapixels: 1, resolution_steps: steps } };
+  g[`${id}Scaled`] = { class_type: "ImageScaleToTotalPixels", inputs: { image: [id, 0], upscale_method: "lanczos", megapixels, resolution_steps: steps } };
   return [`${id}Scaled`, 0];
 }

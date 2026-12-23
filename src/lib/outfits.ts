@@ -4,8 +4,8 @@ import type { PendingReference } from "./character";
 import { emptyAppearance } from "./character";
 import { loadFile, newId, saveFile, saveOutfit } from "./storage";
 
-// 登録した衣装。ほかのキャラクターに着せるときは、外見の衣装・小物を書き換え、
-// 見本の画像を「衣装と小物だけ」の参照画像として足す。
+// 登録した衣装。ほかのキャラクターに着せるときは、外見の衣装・小物の説明を書き換える。
+// 見本の画像は、衣装の説明がないときだけ「衣装と小物だけ」の参照画像として足す。
 
 /** 衣装が書き換える外見の項目 */
 export const OUTFIT_KEYS = ["outfit", "accessories"] as const satisfies readonly AppearanceKey[];
@@ -79,9 +79,13 @@ export function wearOutfit(a: Appearance, o: Outfit): { next: Appearance; keys: 
   return { next, keys };
 }
 
-/** 衣装の見本の画像を、「衣装と小物だけ」の参照画像にする(画像がなければ null) */
+/**
+ * 衣装の見本の画像を、「衣装と小物だけ」の参照画像にする(画像がなければ null)。
+ * 衣装の説明があれば使わない。参照画像があると MOSS-Image のシートが崩れやすく、
+ * 同じ衣装を説明だけで描いたほうが、レイアウトも文字も衣装も正しく描けた
+ */
 export async function outfitReference(o: Outfit): Promise<PendingReference | null> {
-  if (!o.image) return null;
+  if (!o.image || hasText(o.outfit)) return null;
   const bytes = await loadFile(o.id, o.image, "outfits");
   const ext = o.image.split(".").pop()!.toLowerCase();
   return { id: newId(), label: `衣装:${o.name}`, use: "outfit", ext, bytes };
