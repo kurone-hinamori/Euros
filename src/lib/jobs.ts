@@ -1,6 +1,6 @@
 import type { ArtImage, Artwork, Settings } from "../types";
 import { type ComfyModels, type Graph, type ImageRequest, enhancePrompt, engineOf, generateImage, progressText } from "./comfy";
-import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, drawBlock, nsfwBlock } from "./artwork";
+import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, drawBlock, enhancerInput } from "./artwork";
 import { randomSeed } from "./character";
 import { sameMachine, unloadModel } from "./ollama";
 import { listArtworks, saveArtwork, saveFile } from "./storage";
@@ -52,8 +52,7 @@ export async function runJob(s: Settings, spec: JobSpec, signal: AbortSignal, em
   try {
     const { models } = spec;
     // 画面で OFF にしているはずだが、描く直前にも確かめる(ブラウザーから頼まれたときも)
-    const block = spec.artwork?.artwork.nsfw ? nsfwBlock(spec.artwork.artwork, spec.artwork.catalog) : null;
-    if (block) throw new Error(`NSFW を ON にして描けません:${block}`);
+    if (spec.artwork) artworkItems(spec.artwork, models, "");
     if (sameMachine(s.comfyUrl, s.ollamaUrl)) {
       status("Ollama のモデルを GPU から外しています");
       await unloadModel(s);
@@ -61,7 +60,9 @@ export async function runJob(s: Settings, spec: JobSpec, signal: AbortSignal, em
     let enhanced = "";
     if (spec.enhance) {
       status(spec.enhance.status);
-      enhanced = await enhancePrompt(s, models, spec.enhance.input, spec.enhance.seed, signal, (p) => status(`エンハンサー:${progressText(p)}`));
+      // 作品では、確かめた構成から作った文だけを使う(頼まれた文は使わない)
+      const input = spec.artwork ? enhancerInput(spec.artwork.artwork, spec.artwork.catalog) : spec.enhance.input;
+      enhanced = await enhancePrompt(s, models, input, spec.enhance.seed, signal, (p) => status(`エンハンサー:${progressText(p)}`));
       emit({ t: "enhanced", text: enhanced });
     }
     const items = spec.artwork ? artworkItems(spec.artwork, models, enhanced) : spec.items;
@@ -94,7 +95,7 @@ type ArtMeta = { seed: number; prompt: string; negative: string; cast: string[] 
 function artworkItems(plan: NonNullable<JobSpec["artwork"]>, models: ComfyModels, enhanced: string): JobSpec["items"] {
   const def = engineOf(models.engine);
   const out = artworkPrompt(plan.artwork, plan.catalog, def, enhanced || undefined);
-  const block = drawBlock(plan.artwork, plan.catalog, out.prompt);
+  const block = drawBlock(plan.artwork, plan.catalog, out.texts);
   if (block) throw new Error(block);
   const cast = out.boxes.filter((r) => r.box.kind === "character").map((r) => r.name);
   const negative = def.negative ? artworkNegative(plan.artwork) : "";
