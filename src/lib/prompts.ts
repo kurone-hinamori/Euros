@@ -6,11 +6,22 @@ import { MAX_DETAILS } from "./sheet";
 
 // Ollama に頼む処理。日本語の説明を、外見の項目(日本語と英語)とプロフィールに整理する。
 
+/**
+ * 体の大きさの基準。日本語の「普通」「控えめ」は日本人の感覚で書かれるが、言葉のモデルも画像のモデルも
+ * 標準がもっと大きく、165cm が「標準的な身長」に、「そこそこの胸」がかなり大きく描かれた
+ */
+const SIZE_RULES = `体の大きさは、日本人の成人の平均を基準にする(平均の身長は女性 158cm、男性 171cm)。
+- 身長の印象は、平均との差で決める。差が 3cm 以内なら平均的、4〜9cm なら少し高い/少し低い、10cm 以上なら高い/低い。例:女性の 165cm は「平均より少し高い」、148cm は「低い」。
+- 胸の大きさは、説明にあるときだけ body に書く。画像のモデルは大きめに描くので、英語は日本語の印象より控えめな言葉にする:小さい・控えめ → "small, nearly flat chest"、普通・そこそこ → "modest small bust"、大きめ → "medium bust"、大きい → "full bust"、とても大きい → "large bust"。
+- 脚の長さ・胴の長さ・腰とへその高さは、説明にあれば、見て分かる比率で必ず body に書く。例:腰が高い・脚が長い → "very long legs making up well over half of the total height, short compact torso, high hips and high navel"、胴が長い → "long torso, shorter legs, low hips and low navel"。「○○人のような体型」とあれば、人種の名前ではなく、説明にある比率と肉付きの言葉に直す。
+- 体の太さも同じ基準で、普通は "slim average build"、がっしり・ぽっちゃりは説明にあるときだけ書く。`;
+
 /** 英語の書き方。画像生成のモデルがそのまま読める、具体的な語にする */
 const EN_RULES = `en は画像生成に使う英語です。
 - 見た目だけを、具体的な英語の語句で書く(色・長さ・形・素材・模様)。比喩や性格、物語は書かない。
 - 色は "pale blue" "dark brown" のように明るさまで書く。長さは "shoulder-length" "waist-length" のように体の位置で書く。
 - 身長は "about 150 cm, short adult stature" のように、cm と見た目の印象の両方で書く。大人なら "petite" "small build" "tiny" は使わない(子供の体つきに描かれる)。
+${SIZE_RULES}
 - 説明がない項目は、ほかの項目と合う無難なデザインを考えて埋める(空にしない)。ただし equipment と other は、説明になければ空にする(武器などを勝手に足さない)。
 - 1項目は1〜3文か、カンマ区切りの語句。
 - outfit と accessories は、服や小物の作り(形・丈・開きの位置と大きさ・布・飾り)だけを書く。着る人の体つき(胸の大きさや谷間、腰の細さなど)は、日本語にあっても英語に入れず、布の形に言い換える("an opening at the chest" など)。入れると、だれが着てもその体つきに描かれる。`;
@@ -47,7 +58,7 @@ export async function structureCharacter(s: Settings, input: { description: stri
 
 出力は JSON です。
 - profile:name(名前)、reading(読み仮名、ひらがな)、age(年齢。「16」のように数字だけか、「不明」「数百歳」など)、gender(性別。「女」「男」のように短く)、species(種族。「人間」「エルフ」など短く)、role(立場・職業)、personality(性格)、speech(口調・一人称)、background(経歴)。説明にないものは、説明に合う短い案を書く。名前が指定されていればそのまま使う。指定がなければ、説明に合う名前を考える(「未指定」などにしない)。
-- figure:数値(cm)。heightCm は身長(説明になければ年齢や体格に合う値)。女性なら bustTopCm(バストのトップ)、bustUnderCm(アンダー)、waistCm、hipCm も、説明や体型に合う値を入れる。女性でなければ、この4つは 0。人ではないときは、すべて 0。
+- figure:数値(cm)。heightCm は身長(説明になければ、日本人の平均を基準に、年齢や体格に合う値)。女性なら bustTopCm(バストのトップ)、bustUnderCm(アンダー)、waistCm、hipCm も、説明や体型に合う値を入れる。女性でなければ、この4つは 0。人ではないときは、すべて 0。
 - appearance:外見の項目。それぞれ ja と en を持つ。
 ${FIELD_GUIDE}
   outfit は服装の全体(上着・下・靴まで。鎧やマントもここ)、accessories は身に着けている小物(髪飾り・眼鏡・鞄など)、equipment は手に持つ装備品(剣・杖・弓・盾・銃・道具など。複数なら全部)。equipment には物の見た目だけを書き、どちらの手に持つかなどの持ち方は書かない(シートでは装備品を単体で描くため)。

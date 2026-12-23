@@ -163,8 +163,8 @@ const ADULT_AGE = 18;
 const MINOR_WORDS =
   /未成年|未就学|幼児|幼稚園|保育園児|園児|児童|小学|中学|高校|女子高|男子高|[小中高][1-3](?![\d.人つ個])|小[4-6](?![\d.人つ個])|少女|少年|幼女|幼い|幼さ|幼げ|幼く|あどけな|童顔|ロリ|ショタ|子供|子ども|こども|赤ちゃん|赤ん坊|10代|十代|ティーン|\b(?:jk|jc|js|under-?age|minors?|child|children|childish|childlike|kids?|toddlers?|infants?|bab(?:y(?![ -](?:blue|pink|bangs|hairs?|breath))|ies)|lol[iy]s?|lolita|shotas?|pre-?teens?|teens?|teenage[rd]?s?|adolescents?|(?:little|young) (?:girl|boy)s?|youthful|(?:school|high ?school|middle ?school|elementary)[ -]?(?:girl|boy|student|kid)s?)\b/i;
 
-/** 全角・半角をそろえ、見えない文字(言葉の間に挟むと、下の確かめをすり抜ける)を除く */
-const normalize = (t: string) => t.normalize("NFKC").replace(/\p{Cf}/gu, "");
+/** 全角・半角をそろえ、見えない文字(言葉の間に挟むと、下の確かめをすり抜ける)を除く。「young_girl」のようなタグの書き方は、空白で区切ったことにする */
+const normalize = (t: string) => t.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/_/g, " ");
 
 const KANJI_DIGITS = "〇一二三四五六七八九";
 
@@ -191,10 +191,11 @@ const EN_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" 
 /** 漢数字と算用数字が続いている(「1十七」など)。つなげると別の数になるので、読み取れないことにする */
 const MIXED_NUMBER = /\d[〇一二三四五六七八九十百千]|[〇一二三四五六七八九十百千]\d/;
 
-/** 漢数字と英語の数の言葉を、算用数字にする */
+/** 漢数字と英語の数の言葉を、算用数字にする。漢数字と算用数字が混ざった数は 0(18歳未満として扱う) */
 function toDigits(t: string): string {
   const ones = EN_ONES.slice(1, 10).join("|");
   return t
+    .replace(/[\d〇一二三四五六七八九十百千]+/g, (m) => (MIXED_NUMBER.test(m) ? "0" : m))
     .replace(/[〇一二三四五六七八九十百千]+/g, (m) => String(kanjiNumber(m)))
     .replace(new RegExp(`\\b(${EN_TENS.join("|")})(?:[- ](${ones}))?\\b`, "gi"), (_, a: string, b?: string) => String((EN_TENS.indexOf(a.toLowerCase()) + 2) * 10 + (b ? EN_ONES.indexOf(b.toLowerCase()) : 0)))
     .replace(new RegExp(`\\b(${EN_ONES.join("|")})\\b`, "gi"), (m) => String(EN_ONES.indexOf(m.toLowerCase())));
@@ -407,18 +408,27 @@ function textPerson(src: ArtBox["character"]): string {
  * そこで、顔と体つきは大人、背の低さは頭身と脚の長さで伝える。
  * 頭身は 3D の目安の値を使い、なければ身長から決める。6 頭身より低くすると子供に見えるので、そこで止める
  */
-export function adultText(p: Character["profile"], figure: Character["figure"], notHuman: boolean, style: string, height?: Appearance["height"]): string {
+export function adultText(p: Character["profile"], figure: Character["figure"], notHuman: boolean, style: string, height?: Appearance["height"], body?: Appearance["body"]): string {
   if (notHuman || !isAdultAge(p.age) || /chibi/i.test(style)) return "";
   const cm = figure?.heightCm ?? cmIn(bothTexts(height));
-  const byHeight = cm === undefined || cm >= 160 ? 7 : cm >= 153 ? 6.5 : 6;
-  const heads = Math.max(6, figure?.heads ?? byHeight);
+  // 日本人の成人の平均との差。性別が分からなければ女性の平均で見る(背を低く描きすぎないように)
+  const male = /男|\bmale|\bman\b/i.test(p.gender) && !/女|female|woman/i.test(p.gender);
+  const diff = cm === undefined ? 0 : cm - (male ? 171 : 158);
+  const byHeight = diff >= -3 ? 7 : diff >= -7 ? 6.5 : 6;
+  const stature = diff <= -4 ? "Short " : diff >= 10 ? "Tall " : diff >= 4 ? "Slightly tall " : "";
+  // 脚が長い、腰が高いと書いてある人物に、脚が短いとは伝えない
+  const longLegs = /\blong(?:,? [\w-]+){0,2} legs|long-legged|short torso|(?:脚|足)[^、。]{0,6}長|腰[^、。]{0,6}高|胴[^、。]{0,6}短/i.test(bothTexts(body));
+  const heads = Math.max(longLegs ? 7 : 6, figure?.heads ?? byHeight);
   const age = promptAge(p.age);
   const who = personWord({ profile: p, sheet: { notHuman } } as Character).replace(/^a /, "");
   const face = age < 30 ? "a young adult face with a defined jawline" : "a mature adult face with a defined jawline";
   return heads < 7
-    ? `${cm !== undefined && cm < 160 ? "Short " : ""}${who} with ${face}, a compact adult figure about ${heads} heads tall, a slightly large head and short legs, adult shoulders and waistline`
-    : `${who} with ${face} and adult body proportions, about ${heads} heads tall`;
+    ? `${stature}${who} with ${face}, a compact adult figure about ${heads} heads tall, a slightly large head and short legs, adult shoulders and waistline`
+    : `${stature}${who} with ${face} and adult body proportions, about ${heads} heads tall`;
 }
+
+/** 衣装の説明がないとき、体型を確かめる競技ウェアを着せてよいか。大人と分かり(adult は adultText の結果)、外見に幼い見た目の言葉がない人物だけ */
+export const bodyWearOk = (adult: string, a: Appearance): boolean => !!adult && !APPEARANCE_KEYS.some((k) => minorHint(bothTexts(a[k])));
 
 /** 文章に書いてある身長(cm)。なければ undefined */
 function cmIn(text: string): number | undefined {
@@ -487,7 +497,7 @@ function resolveCharacter(b: ArtBox, cat: ArtCatalog, style = ""): { appearance:
     appearance = { ...c.appearance, equipment: { ja: "", en: "" } };
     who = personWord(c);
     // 大人の人物は、顔と頭身も書く(背の低い大人が子供に描かれないように)
-    const adult = adultText(c.profile, c.figure, c.sheet.notHuman, style, c.appearance.height);
+    const adult = adultText(c.profile, c.figure, c.sheet.notHuman, style, c.appearance.height, c.appearance.body);
     if (adult) who = `a ${adult.charAt(0).toLowerCase()}${adult.slice(1)}`;
     name = c.profile.name || "名前のないキャラクター";
   } else if (src.text?.en.trim()) {

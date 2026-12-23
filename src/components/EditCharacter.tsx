@@ -6,7 +6,7 @@ import { engineOf } from "../lib/comfy";
 import { outfitReference, wearOutfit, wearSummaryEn } from "../lib/outfits";
 import { type EquipMode, equip, equipSummaryEn, equipmentReference } from "../lib/equipment";
 import { applyInstruction, translateFields, translateSheetItems } from "../lib/prompts";
-import { adultText } from "../lib/artwork";
+import { adultText, bodyWearOk } from "../lib/artwork";
 import { detailChanges, expressionChanges, profileLines, sheetNegative, sheetPrompt, sheetRegions, textChanges } from "../lib/sheet";
 import { figureText, normalizeFigure } from "../lib/figure";
 import { loadCharacter, loadFile, saveCharacter } from "../lib/storage";
@@ -327,8 +327,8 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       const withBase = used === "reference";
       // いまのシートを元にする描き方は、そのシートの構成のまま。描き直すときは、いまの構成にする
       const layout: SheetLayout = used === "reference" || used === "redraw" ? baseLayout : SHEET_LAYOUT;
-      const adult = layout === 2 ? adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height) : "";
-      const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, adult, base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
+      const adult = layout === 2 ? adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height, a.body) : "";
+      const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, adult, bodyWear: bodyWearOk(adult, a), base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
       const negative = def.negative ? sheetNegative(sh, layout, adult) : "";
       const refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
       const baseImage = { name: `${ch.id}-${base.id}.png`, bytes: baseBytes };

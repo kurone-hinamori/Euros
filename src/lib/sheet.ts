@@ -325,6 +325,8 @@ export interface SheetInput {
   sheet: SheetOptions;
   /** シートの構成(省略はいまの構成)。前の構成の版を参照して直すときは、その版の構成にする */
   layout?: SheetLayout;
+  /** 衣装の説明がないとき、体型を確かめる競技ウェアを着せてよいか(bodyWearOk) */
+  bodyWear?: boolean;
   /** 大人だと伝える文(adultText)。空なら書かない */
   adult?: string;
   /** 構成 2 で左下に描かせるプロフィールの文字(profileLines) */
@@ -512,10 +514,19 @@ export function layout2Boxes(nExp: number, nDetail: number): { face: Box1000; te
 /** 衣装の説明がないときに着せる服(書かないと、裸で描かれた) */
 const PLAIN_CLOTHES = { ja: "", en: "plain light gray short-sleeved T-shirt and plain knee-length shorts, fully clothed in every view" };
 
+/**
+ * 衣装の説明がない大人に着せる、体型を確かめるための競技ウェア(へそと腰の位置、脚の長さが分かる)。
+ * 18歳以上とはっきり分かる人物だけに使い、ほかは PLAIN_CLOTHES を着せる
+ */
+const bodyWear = (man: boolean) => ({
+  ja: "",
+  en: `plain matte gray track-and-field competition wear, opaque and undecorated, for checking the build: ${man ? "" : "a fitted athletic crop top that fully covers the chest, "}fitted athletic shorts reaching mid-thigh with the waistband just below the navel, ${man ? "bare torso" : "bare midriff"} with the navel visible, barefoot. Neutral technical anatomy reference, not sensual`,
+});
+
 /** 構成 2 のシートのプロンプト */
 function sheetPrompt2(input: SheetInput, engine: EngineDef): string {
   const { sheet } = input;
-  const a = sheet.notHuman || input.appearance.outfit.en.trim() ? input.appearance : { ...input.appearance, outfit: PLAIN_CLOTHES };
+  const a = sheet.notHuman || input.appearance.outfit.en.trim() ? input.appearance : { ...input.appearance, outfit: input.bodyWear ? bodyWear(/\bman\b/.test(input.adult ?? "")) : PLAIN_CLOTHES };
   if (engine.id === "moss" && input.base) return mossEditPrompt2(input);
   const who = sheet.notHuman ? "one and the same non-human character (not a human, draw it exactly as described, no people, no hands holding it)" : "one and the same character";
   const { lines, exps, details } = layout2Text(input);
@@ -538,12 +549,14 @@ function sheetPrompt2(input: SheetInput, engine: EngineDef): string {
   // 背の低い大人は、立ち姿の枠ごとにも頭身を書く(全体の文だけでは、高い頭身に描かれやすかった)
   const figure = input.adult?.match(/a compact adult figure[^,]*, a slightly large head and short legs/)?.[0];
   const standing = figure ? `the character, ${figure}` : "the character";
+  // 大人の体型は、立ち姿の枠ごとにも書く(全体の文だけでは、脚の長さや腰の高さがモデルの標準に寄った)
+  const build = input.adult && trimDot(a.body.en) ? ` Body proportions of this figure: ${trimDot(a.body.en)}.` : "";
   const text = (input.text ?? []).filter((l) => l.trim());
   const items = [
     item(boxes.face, "Large head-and-shoulders portrait of the character with a neutral expression, facing the viewer."),
     // 文字の枠。「」で囲むと、かぎかっこまで描かれた
     ...(text.length ? [item(boxes.text, `Black Japanese text on white, left-aligned, one item per line, exactly: ${text.join(" / ")}`, "text")] : []),
-    ...L2.views.map((v, i) => item(boxes.views[i], `One single figure of ${standing}, ${v.en}.`)),
+    ...L2.views.map((v, i) => item(boxes.views[i], `One single figure of ${standing}, ${v.en}.${build}`)),
     ...boxes.exp.map((box, i) => item(box, `One single head-and-shoulders close-up of the same character with this expression only: ${exps[i]}.`)),
     ...boxes.detail.map((box, i) => item(box, `${trimDot(details[i].en)}, with the short Japanese caption ${details[i].ja.trim()} written below it.`, "object")),
   ];

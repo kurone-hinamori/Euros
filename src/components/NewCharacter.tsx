@@ -6,7 +6,7 @@ import { engineOf } from "../lib/comfy";
 import { outfitReference, wearOutfit } from "../lib/outfits";
 import { equipmentReference, joinEquipment } from "../lib/equipment";
 import { structureCharacter, translateFields, translateSheetItems } from "../lib/prompts";
-import { adultText } from "../lib/artwork";
+import { adultText, bodyWearOk } from "../lib/artwork";
 import { DEFAULT_SHEET, SHEET_SIZE, STYLE_PRESETS, profileLines, sheetNegative, sheetPrompt } from "../lib/sheet";
 import { figureText, normalizeFigure } from "../lib/figure";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
@@ -209,8 +209,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
       (models) => {
         const def = engineOf(models.engine);
         const used = def.canReference(models) ? refs : [];
-        const adult = adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height);
-        const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text, adult }, def);
+        const adult = adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height, a.body);
+        const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text, adult, bodyWear: bodyWearOk(adult, a) }, def);
         const negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT, adult) : "";
         const seed = randomSeed();
         return {
