@@ -32,6 +32,7 @@ export function JobStatus(props: { state: JobState; small?: boolean }) {
 
 export interface MadeImage {
   bytes: Uint8Array;
+  ext: string;
   url: string;
 }
 
@@ -40,21 +41,35 @@ export function useMadeImages() {
   const [made, setMade] = useState<MadeImage[]>([]);
   const all = useRef<MadeImage[]>([]);
   useEffect(() => () => all.current.forEach((m) => URL.revokeObjectURL(m.url)), []);
-  const add = useCallback((bytes: Uint8Array) => {
-    const m = { bytes, url: URL.createObjectURL(new Blob([bytes as BlobPart], { type: "image/png" })) };
+  const add = useCallback((bytes: Uint8Array, ext = "png") => {
+    if (all.current.some((m) => m.bytes === bytes)) return;
+    const m = { bytes, ext, url: URL.createObjectURL(new Blob([bytes as BlobPart], { type: ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg" })) };
     all.current.push(m);
     setMade((list) => [...list, m]);
   }, []);
   return { made, add };
 }
 
-/** 作った画像の一覧。押した画像を見本にする */
-export function MadeStrip(props: { made: MadeImage[]; active?: Uint8Array; onPick: (bytes: Uint8Array) => void }) {
-  if (props.made.length < 2) return null;
+/** 作った画像の一覧。押した画像を見本にする。保存してある元の画像も先頭に並べ、比べて戻せるようにする */
+export function MadeStrip(props: {
+  made: MadeImage[];
+  active?: Uint8Array;
+  onPick: (bytes: Uint8Array, ext: string) => void;
+  /** 保存してある元の画像 */
+  original?: { url?: string; active: boolean; onPick: () => void };
+}) {
+  const original = props.original?.url && props.made.length ? props.original : undefined;
+  if (props.made.length + (original ? 1 : 0) < 2) return null;
   return (
     <div className="candidates">
+      {original && (
+        <button className={`candidate${original.active ? " active" : ""}`} title="保存してある元の画像" onClick={original.onPick}>
+          <img src={original.url} alt="元の画像" />
+          <span className="candidate-label">元の画像</span>
+        </button>
+      )}
       {props.made.map((m, i) => (
-        <button key={m.url} className={`candidate${m.bytes === props.active ? " active" : ""}`} title={`候補 ${i + 1}`} onClick={() => props.onPick(m.bytes)}>
+        <button key={m.url} className={`candidate${m.bytes === props.active ? " active" : ""}`} title={`候補 ${i + 1}`} onClick={() => props.onPick(m.bytes, m.ext)}>
           <img src={m.url} alt={`候補 ${i + 1}`} />
         </button>
       ))}

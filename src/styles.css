@@ -40,6 +40,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 button.primary { background: var(--strong); color: var(--strong-text); border-color: var(--strong); font-weight: 600; }
 button.primary:hover:not(:disabled) { opacity: 0.85; }
 button.small { padding: 2px 10px; font-size: 12px; }
+button.big { padding: 10px 28px; font-size: 16px; }
 button.ghost { border-color: transparent; background: none; }
 input, textarea, select {
   font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--line);
@@ -134,7 +135,11 @@ details.card[open] > summary::before { content: "－ "; }
 .candidate { padding: 0; border: 2px solid var(--line); flex: 0 0 auto; }
 .candidate img { display: block; height: 90px; }
 .candidate.active { border-color: var(--strong); }
-.outfit-image .candidates { margin: 8px 0 0; flex-wrap: wrap; }
+.candidate { position: relative; }
+.pick-mark { position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; border: 2px solid #fff; border-radius: 4px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 14px; line-height: 18px; text-align: center; }
+.pick-mark.on { background: #1a73e8; }
+.candidate-label { display: block; font-size: 12px; line-height: 1.6; }
+.outfit-image .candidates { margin: 8px 0 0; flex-wrap: wrap; align-items: flex-start; }
 .outfit-image .candidate img { display: block; width: auto; height: 60px; border: none; border-radius: 0; }
 select.count-select { width: auto; }
 select.count-select.small { padding: 2px 6px; font-size: 12px; }

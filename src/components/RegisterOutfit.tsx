@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Box1000, Character, Revision } from "../types";
 import { createOutfit, cropImage, outfitNameOf } from "../lib/outfits";
 import { sheetRegions } from "../lib/sheet";
@@ -7,10 +7,10 @@ import { loadFile } from "../lib/storage";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** 見本の画像にする、シートの区画。構成 2 のシートには衣装だけの絵がないので、正面の立ち姿から切り出す */
-function cropsOf(layout: Revision["layout"]): { key: string; label: string; box?: Box1000 }[] {
-  const region = (label: string) => sheetRegions(layout).find((r) => r.label === label)!.box;
+function cropsOf(rev: Revision, revisions: Revision[]): { key: string; label: string; box?: Box1000 }[] {
+  const region = (label: string) => sheetRegions(rev, revisions).find((r) => r.label === label)!.box;
   return [
-    ...(layout === 2 ? [] : [{ key: "detail", label: "衣装・小物の区画(人が着ていない絵)", box: region("衣装・小物") }]),
+    ...(rev.layout === 2 ? [] : [{ key: "detail", label: "衣装・小物の区画(人が着ていない絵)", box: region("衣装・小物") }]),
     { key: "front", label: "正面の立ち姿", box: region("正面") },
     { key: "none", label: "画像なし(説明だけ)" },
   ];
@@ -20,7 +20,7 @@ function cropsOf(layout: Revision["layout"]): { key: string; label: string; box?
 export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (name: string) => void; onClose: () => void }) {
   const { ch, rev } = props;
   const [name, setName] = useState(outfitNameOf(ch));
-  const crops = cropsOf(rev.layout);
+  const crops = useMemo(() => cropsOf(rev, ch.revisions), [rev, ch.revisions]);
   const [crop, setCrop] = useState(crops[0].key);
   const [png, setPng] = useState<Uint8Array | null>(null);
   const [url, setUrl] = useState<string>();

@@ -1,6 +1,6 @@
 import type { ArtImage, Artwork, Settings } from "../types";
 import { type ComfyModels, type Graph, type ImageRequest, enhancePrompt, engineOf, generateImage, progressText } from "./comfy";
-import { type ArtCatalog, artImage, artworkNegative, artworkPrompt } from "./artwork";
+import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, nsfwBlock } from "./artwork";
 import { randomSeed } from "./character";
 import { sameMachine, unloadModel } from "./ollama";
 import { listArtworks, saveArtwork, saveFile } from "./storage";
@@ -51,6 +51,9 @@ export async function runJob(s: Settings, spec: JobSpec, signal: AbortSignal, em
   const status = (text: string) => !signal.aborted && emit({ t: "status", text });
   try {
     const { models } = spec;
+    // 画面で OFF にしているはずだが、描く直前にも確かめる(ブラウザーから頼まれたときも)
+    const block = spec.artwork?.artwork.nsfw ? nsfwBlock(spec.artwork.artwork, spec.artwork.catalog) : null;
+    if (block) throw new Error(`NSFW を ON にして描けません:${block}`);
     if (sameMachine(s.comfyUrl, s.ollamaUrl)) {
       status("Ollama のモデルを GPU から外しています");
       await unloadModel(s);

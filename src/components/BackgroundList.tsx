@@ -236,6 +236,8 @@ function BackgroundEditor(props: {
     setNote("");
     const text = await translate();
     if (!text) return;
+    // 選んだだけでまだ保存していない画像も、比べられるよう一覧に残す
+    if (image) addMade(image.bytes, image.ext);
     setBusy("generate");
     setJobKind("generate");
     try {
@@ -322,7 +324,7 @@ function BackgroundEditor(props: {
           }}
         >
           {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "背景"} /> : <div className="noimage">画像をここにドロップ</div>}
-          <MadeStrip made={made} active={image?.bytes} onPick={(b) => setImage(pngImage(b, "png"))} />
+          <MadeStrip made={made} active={image?.bytes} original={{ url: savedUrl, active: image === undefined, onPick: () => setImage(undefined) }} onPick={(b, ext) => setImage(pngImage(b, ext))} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
               画像を選ぶ
@@ -351,15 +353,15 @@ function BackgroundEditor(props: {
             )}
             <div className="row" style={{ margin: "6px 0 0" }}>
               {busy === "generate" ? (
-                <button className="small" onClick={job.cancel}>
+                <button className="big" onClick={job.cancel}>
                   中断
                 </button>
               ) : (
-                <button className="small" disabled={!!busy} onClick={() => void generate()}>
+                <button className="primary big" disabled={!!busy} onClick={() => void generate()}>
                   {shownUrl ? "作り直す" : "画像を作る"}
                 </button>
               )}
-              <CountSelect value={count} onChange={setCount} disabled={!!busy} small />
+              <CountSelect value={count} onChange={setCount} disabled={!!busy} />
             </div>
             {jobKind === "generate" && <JobStatus state={job.state} small />}
           </div>

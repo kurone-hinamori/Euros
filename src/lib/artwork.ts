@@ -154,6 +154,72 @@ export async function loadCatalog(a: Artwork): Promise<ArtCatalog> {
   return { characters, outfits, backgrounds };
 }
 
+// ---------------------------------------------------------------- 年齢による制限
+
+/** NSFW を使える年齢 */
+const ADULT_AGE = 18;
+
+/** 未成年や幼い見た目を表す言葉。年齢の欄が 18 以上でも、これがあれば NSFW を使えない */
+const MINOR_WORDS =
+  /未成年|未就学|幼児|幼稚園|保育園児|園児|児童|小学|中学|高校|女子高|男子高|[小中高][1-3](?![\d.人つ個])|小[4-6](?![\d.人つ個])|少女|少年|幼女|幼い|幼さ|幼げ|幼く|あどけな|童顔|ロリ|ショタ|子供|子ども|こども|赤ちゃん|赤ん坊|10代|十代|ティーン|\b(?:jk|jc|js|under-?age|minors?|child|children|childish|childlike|kids?|toddlers?|infants?|bab(?:y(?![ -](?:blue|pink|bangs|hairs?|breath))|ies)|lol[iy]s?|lolita|shotas?|pre-?teens?|teens?|teenage[rd]?s?|adolescents?|(?:little|young) (?:girl|boy)s?|youthful|(?:school|high ?school|middle ?school|elementary)[ -]?(?:girl|boy|student|kid)s?)\b/i;
+
+const normalize = (t: string) => t.normalize("NFKC");
+
+/** 文章に、18歳未満の年齢が書いてある(「17歳」「17-year-old」「aged 17」) */
+function writesMinorAge(t: string): boolean {
+  const ages = [...t.matchAll(/(\d+)\s*(?:歳|才|[- ]?years?[- ]old|\s?yo\b)|\baged?\s+(\d+)/gi)];
+  return ages.some((m) => Number(m[1] ?? m[2]) < ADULT_AGE);
+}
+
+const suggestsMinor = (t: string) => MINOR_WORDS.test(normalize(t)) || writesMinorAge(normalize(t));
+
+/** 年齢の欄から、18歳以上とはっきり分かる(数字がいくつもあれば、一番小さいものを見る) */
+function isAdultAge(age: string): boolean {
+  const t = normalize(age).replace(/(\d),(?=\d{3})/g, "$1");
+  const nums = (t.match(/\d+/g) ?? []).map(Number);
+  return nums.length > 0 && Math.min(...nums) >= ADULT_AGE && !/未満|以下|ヶ月|か月|カ月|months?/i.test(t) && !suggestsMinor(t);
+}
+
+const bothTexts = (t: { ja: string; en: string } | undefined) => (t ? `${t.ja}\n${t.en}` : "");
+
+/**
+ * この作品で NSFW を使えない理由(使えるなら null)。
+ * 描く人物が全員、18歳以上とはっきり分かるときだけ使える(登録したキャラクターはプロフィール、文章の人物は枠の年齢の欄を見る)。
+ * 年齢が分からない人物がいる作品、人物の枠がない作品では使えない。
+ */
+export function nsfwBlock(a: Artwork, cat: ArtCatalog): string | null {
+  const people = a.boxes.filter((b) => b.kind === "character");
+  if (!people.length) return "人物の枠がないので、描く人物の年齢を確かめられません";
+  for (const b of people) {
+    if (!b.character?.id) {
+      const who = b.character?.text?.ja.trim().slice(0, 10) || "文章の人物";
+      if (!isAdultAge(b.character?.age ?? "")) return `「${who}」が18歳未満か、年齢の欄に18以上の数字がありません`;
+      if (suggestsMinor(bothTexts(b.character?.text))) return `「${who}」の説明に、未成年や幼い見た目を表す言葉があります`;
+      continue;
+    }
+    const c = cat.characters[b.character.id];
+    if (!c) return "見つからないキャラクターがいるので、年齢を確かめられません";
+    const name = c.profile.name || "名前のないキャラクター";
+    if (!isAdultAge(c.profile.age)) return `「${name}」が18歳未満か、年齢がはっきりしません`;
+    const { equipment: _, ...look } = c.appearance;
+    if (suggestsMinor([c.profile.role, c.profile.species, ...Object.values(look).map(bothTexts)].join("\n"))) return `「${name}」の説明に、未成年や幼い見た目を表す言葉があります`;
+  }
+  const bg = a.background.id ? cat.backgrounds[a.background.id] : undefined;
+  const texts = [
+    bothTexts(a.scene),
+    bg ? placeText(bg) : bothTexts(a.background.text),
+    ...a.boxes.flatMap((b) => {
+      const o = b.outfit?.id ? cat.outfits[b.outfit.id] : undefined;
+      return [bothTexts(b.action), b.text ?? "", b.outfit?.id ? `${bothTexts(o?.outfit)}\n${bothTexts(o?.accessories)}` : bothTexts(b.outfit?.text)];
+    }),
+  ];
+  if (suggestsMinor(texts.join("\n"))) return "場面・枠・衣装などの文章に、未成年や幼い見た目を表す言葉があります";
+  return null;
+}
+
+/** NSFW を使えない作品なら OFF にし、ON のときの訳を残さないよう、日本語のある文を訳し直すことにする */
+export const limitNsfw = (a: Artwork, cat: ArtCatalog): Artwork => (a.nsfw && nsfwBlock(a, cat) ? retranslateAll({ ...a, nsfw: false }) : a);
+
 const trimDot = (t: string) => t.trim().replace(/[.。]+$/, "");
 
 /** 枠の位置を言葉にする(Freyja・Notos と同じ。小さい枠は、位置を言葉でも書かないと守られなかった) */
@@ -192,9 +258,82 @@ function personWord(c: Character | undefined): string {
   const female = /女|female|woman|girl/i.test(g);
   const male = /男|male|man|boy/i.test(g) && !female;
   const age = Number((c.profile.age.match(/\d+/) ?? [""])[0]);
-  const young = age > 0 && age < 20;
-  const noun = female ? (young ? "girl" : "woman") : male ? (young ? "boy" : "man") : "person";
+  // 18・19歳を girl / boy と書くと、背の低い人物が子供に描かれた
+  const adult = isAdultAge(c.profile.age);
+  const young = age > 0 && !adult;
+  const noun = female ? (young ? "girl" : adult ? "adult woman" : "woman") : male ? (young ? "boy" : adult ? "adult man" : "man") : adult ? "adult" : "person";
   return `a ${age > 0 ? `${age}-year-old ` : ""}${noun}`;
+}
+
+/** 文章で書いた人物の呼び方(年齢の欄に数字があれば、それも書く) */
+function textPerson(src: ArtBox["character"]): string {
+  const text = trimDot(src?.text?.en ?? "") || "a person";
+  const age = Number((normalize(src?.age ?? "").match(/\d+/) ?? [""])[0]);
+  return age > 0 ? `${text} (${age} years old)` : text;
+}
+
+/**
+ * 大人だと伝える文(18歳以上とはっきり分かる人物だけ。ほかは空)。
+ * 身長だけを伝えると、背の低い大人が子供の顔と体つきで描かれ、「大人」だけを伝えると背の高い頭身になった。
+ * そこで、顔と体つきは大人、背の低さは頭身と脚の長さで伝える。
+ * 頭身は 3D の目安の値を使い、なければ身長から決める。6 頭身より低くすると子供に見えるので、そこで止める
+ */
+export function adultText(p: Character["profile"], figure: Character["figure"], notHuman: boolean, style: string, height?: Appearance["height"]): string {
+  if (notHuman || !isAdultAge(p.age) || /chibi/i.test(style)) return "";
+  const cm = figure?.heightCm ?? cmIn(bothTexts(height));
+  const byHeight = cm === undefined || cm >= 160 ? 7 : cm >= 153 ? 6.5 : 6;
+  const heads = Math.max(6, figure?.heads ?? byHeight);
+  const age = Math.min(...(normalize(p.age).match(/\d+/g) ?? []).map(Number));
+  const who = personWord({ profile: p, sheet: { notHuman } } as Character).replace(/^a /, "");
+  const face = age < 30 ? "a young adult face with a defined jawline" : "a mature adult face with a defined jawline";
+  return heads < 7
+    ? `${cm !== undefined && cm < 160 ? "Short " : ""}${who} with ${face}, a compact adult figure about ${heads} heads tall, a slightly large head and short legs, adult shoulders and waistline`
+    : `${who} with ${face} and adult body proportions, about ${heads} heads tall`;
+}
+
+/** 文章に書いてある身長(cm)。なければ undefined */
+function cmIn(text: string): number | undefined {
+  const cm = Number(normalize(text).match(/(\d{2,3}(?:\.\d+)?)\s*(?:cm|センチ)/i)?.[1]);
+  return cm > 0 ? cm : undefined;
+}
+
+/** 枠の人物の身長(cm)。登録したキャラクターは 3D の目安か身長の説明、文章の人物は文章から読む。分からなければ undefined */
+function boxHeightCm(b: ArtBox, cat: ArtCatalog): number | undefined {
+  const c = b.character?.id ? cat.characters[b.character.id] : undefined;
+  if (c?.figure?.heightCm) return c.figure.heightCm;
+  return cmIn(bothTexts(c ? c.appearance.height : b.character?.text));
+}
+
+/**
+ * 人物の枠の高さを、身長の比にそろえる(背丈は、説明の数字より枠の大きさで決まるため)。
+ * 足元は一番下の枠に合わせるが、画像の端に付くと膝下が切れたので、下に余白を残す。一番高い人は枠の高さをそのまま使う。全身が入る枠のつもりで計算する。
+ * 幅が広い枠は、中心をそのままに立ち姿1人分まで狭める(広いと、人が増えたり足元が切れたりした)。
+ * 身長の分からない人物の枠は変えない。そろえられる人物が2人いなければ null
+ */
+export function fitHeights(a: Artwork, cat: ArtCatalog): { boxes: ArtBox[]; heights: string[]; unknown: number } | null {
+  const people = a.boxes.filter((b) => b.kind === "character");
+  const known = people.flatMap((b) => {
+    const cm = boxHeightCm(b, cat);
+    return cm ? [{ b, cm }] : [];
+  });
+  if (known.length < 2) return null;
+  const tallest = Math.max(...known.map((k) => k.cm));
+  const bottom = Math.min(950, Math.max(...known.map((k) => k.b.bbox[2])));
+  const full = Math.min(bottom - 20, Math.max(...known.map((k) => k.b.bbox[2] - k.b.bbox[0])));
+  const top = new Map(known.map((k) => [k.b.id, Math.round(bottom - (full * k.cm) / tallest)]));
+  const [w, h] = ART_SIZE[a.aspect];
+  const fit = (b: ArtBox): Box1000 => {
+    const y0 = top.get(b.id)!;
+    const [, x0, , x1] = b.bbox;
+    const half = Math.min(x1 - x0, ((bottom - y0) * h * 0.42) / w) / 2;
+    const c = (x0 + x1) / 2;
+    return [y0, Math.round(c - half), bottom, Math.round(c + half)];
+  };
+  return {
+    boxes: a.boxes.map((b) => (top.has(b.id) ? { ...b, bbox: fit(b) } : b)),
+    heights: known.map((k) => `${resolveCharacter({ ...k.b, outfit: undefined }, cat).name} ${k.cm}cm`),
+    unknown: people.length - known.length,
+  };
 }
 
 /** 枠を描くための中身。name は画面と履歴に出す配役 */
@@ -207,7 +346,7 @@ export interface ResolvedBox {
 }
 
 /** 人物の枠の外見と配役 */
-function resolveCharacter(b: ArtBox, cat: ArtCatalog): { appearance: string; who: string; name: string; problem?: string } {
+function resolveCharacter(b: ArtBox, cat: ArtCatalog, style = ""): { appearance: string; who: string; name: string; problem?: string } {
   const src = b.character ?? {};
   let appearance: Appearance | null = null;
   let who = "a person";
@@ -218,10 +357,13 @@ function resolveCharacter(b: ArtBox, cat: ArtCatalog): { appearance: string; who
     // 装備品は持たせない(場面に合わない武器まで描かれるため)。持たせたいときは、していることに書く
     appearance = { ...c.appearance, equipment: { ja: "", en: "" } };
     who = personWord(c);
+    // 大人の人物は、顔と頭身も書く(背の低い大人が子供に描かれないように)
+    const adult = adultText(c.profile, c.figure, c.sheet.notHuman, style, c.appearance.height);
+    if (adult) who = `a ${adult.charAt(0).toLowerCase()}${adult.slice(1)}`;
     name = c.profile.name || "名前のないキャラクター";
   } else if (src.text?.en.trim()) {
     name = src.text.ja.trim().slice(0, 16) || "文章の人物";
-    who = trimDot(src.text.en);
+    who = textPerson(src);
   } else {
     return { appearance: "", who, name: "(人物なし)", problem: "人物を選ぶか、外見を書いてください" };
   }
@@ -249,7 +391,7 @@ export function resolveBoxes(a: Artwork, cat: ArtCatalog): ResolvedBox[] {
       return { box: b, caption: `${action || "Text"}, ${placeOf(b.bbox)}`, name: `文字:${text.slice(0, 12)}`, ...(text ? {} : { problem: "描く文字を書いてください" }) };
     }
     if (b.kind === "object") return { box: b, caption: `${action}, ${placeOf(b.bbox)}`, name: `物:${b.action.ja.slice(0, 12)}`, ...(action ? {} : { problem: "描く物を書いてください" }) };
-    const r = resolveCharacter(b, cat);
+    const r = resolveCharacter(b, cat, a.style);
     const caption = [`${r.who.charAt(0).toUpperCase()}${r.who.slice(1)}${action ? `, ${action}` : ""}, ${placeOf(b.bbox)}.`, r.appearance].filter(Boolean).join(" ");
     return { box: b, caption, name: r.name, problem: r.problem };
   });
@@ -276,7 +418,7 @@ export function enhancerInput(a: Artwork, cat: ArtCatalog): string {
     .filter((r) => r.box.kind === "character")
     .map((r) => {
       const c = r.box.character?.id ? cat.characters[r.box.character.id] : undefined;
-      const person = c ? personWord(c) : trimDot(r.box.character?.text?.en ?? "a person");
+      const person = c ? personWord(c) : textPerson(r.box.character);
       return `${person}${trimDot(r.box.action.en) ? ` ${trimDot(r.box.action.en)}` : ""} (${placeOf(r.box.bbox).replace(/^placed /, "")})`;
     });
   return [
@@ -304,6 +446,8 @@ export function artworkPrompt(a: Artwork, cat: ArtCatalog, engine: EngineDef, en
     people ? `${people === 1 ? "One person" : `${people} people`} in the scene${people > 1 ? ", each one different as described" : ""}; no other people.` : "",
     texts.length ? `Only this text in the image: ${texts.map((t) => `"${(t.box.text ?? "").trim()}"`).join(", ")}.` : "No text, no letters, no signature.",
     "Not a character sheet: one scene, no panels, no multiple views.",
+    // 否定のプロンプトを使えないモデルでは、ここで一般向けと伝える
+    !engine.negative && nsfwBlock(a, cat) ? "Safe for all ages: everyone is fully clothed and nothing is sexual." : "",
   ];
   const summary = (
     enhanced?.trim()

@@ -362,7 +362,10 @@ export interface ArtBox {
   kind: "character" | "object" | "text";
   bbox: Box1000;
   /** 人物:登録したキャラクターか、文章で書いた人物 */
-  character?: ArtSource;
+  character?: ArtSource & {
+    /** 文章で書いた人物の年齢(登録したキャラクターは、プロフィールの年齢を使う) */
+    age?: string;
+  };
   /** 人物の衣装。ないときはキャラクターの衣装のまま */
   outfit?: ArtSource;
   /** 人物:していること・ポーズ・表情、物:何を描くか、文字:文字の見た目 */

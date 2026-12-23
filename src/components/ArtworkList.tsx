@@ -5,7 +5,7 @@ import type { ArtImage, Artwork, Settings, TimeOfDay } from "../types";
 import { ART_ASPECTS, ART_ASPECT_LABEL, ART_SIZE, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
 import { randomSeed } from "../lib/character";
 import { engineOf } from "../lib/comfy";
-import { type ArtCatalog, copyArtwork, emptyText, enhancerInput, loadCatalog, needsTranslation, newArtwork, resolveBoxes, retranslateAll, translateArtwork } from "../lib/artwork";
+import { type ArtCatalog, copyArtwork, emptyText, enhancerInput, fitHeights, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, translateArtwork } from "../lib/artwork";
 import { STYLE_PRESETS } from "../lib/sheet";
 import { deleteArtwork, deleteFile, exportImage, listArtworks, loadFile, saveArtwork } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
@@ -85,10 +85,11 @@ export function ArtworkList(props: { settings: Settings }) {
 }
 
 /** 作った画像の見本 */
-function ResultThumb(props: { art: Artwork; img: ArtImage; active: boolean; onClick: () => void }) {
+function ResultThumb(props: { art: Artwork; img: ArtImage; active: boolean; /** まとめて選ぶとき:選んでいるか */ picked?: boolean; onClick: () => void }) {
   const url = useFileUrl(props.art.id, props.img.file, "artworks");
   return (
-    <button className={`candidate${props.active ? " active" : ""}`} onClick={props.onClick} title={props.img.cast.join("、")}>
+    <button className={`candidate${props.active ? " active" : ""}`} aria-pressed={props.picked} onClick={props.onClick} title={props.img.cast.join("、")}>
+      {props.picked !== undefined && <span className={`pick-mark${props.picked ? " on" : ""}`}>{props.picked ? "✓" : ""}</span>}
       {url ? <img src={url} alt="" /> : <span className="muted small-text">読み込み中</span>}
     </button>
   );
@@ -107,6 +108,10 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   const [count, setCount] = useState(DEFAULT_COUNT);
   const [shown, setShown] = useState<string | undefined>(props.initial.images[0]?.id);
   const [catalog, setCatalog] = useState<ArtCatalog | null>(null);
+  /** catalog を読んだときの usedIds(選び直した直後の、まだ読んでいない間を見分ける) */
+  const [catalogFor, setCatalogFor] = useState("");
+  /** まとめて削除するために選んでいる画像の id(null は選んでいないとき) */
+  const [picked, setPicked] = useState<string[] | null>(null);
   const job = useImageJob(settings);
   const latest = useRef(art);
   latest.current = art;
@@ -124,7 +129,11 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   useEffect(() => {
     let live = true;
     loadCatalog(art)
-      .then((c) => live && setCatalog(c))
+      .then((c) => {
+        if (!live) return;
+        setCatalog(c);
+        setCatalogFor(usedIds);
+      })
       .catch(() => undefined);
     return () => {
       live = false;
@@ -134,6 +143,9 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   }, [usedIds]);
 
   const problems = useMemo(() => (catalog ? Object.fromEntries(resolveBoxes(art, catalog).filter((r) => r.problem).map((r) => [r.box.id, r.problem!])) : {}), [art, catalog]);
+
+  /** NSFW を使えない理由。読み終えるまでは undefined */
+  const nsfwLimit = useMemo(() => (catalog && catalogFor === usedIds ? nsfwBlock(art, catalog) : undefined), [art, catalog, catalogFor, usedIds]);
 
   const dirty = JSON.stringify(art) !== saved;
   useLeaveGuard(busy === "generate" ? "画像を作っています。画面を離れると中断します。" : dirty && busy !== "save" ? "保存していない作品の変更があります。画面を離れると変更は消えます。" : null);
@@ -151,10 +163,13 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   };
 
   const translate = async (): Promise<Artwork | null> => {
-    if (!needsTranslation(art)) return art;
     setBusy("translate");
     try {
-      const next = await translateArtwork(settings, art);
+      // NSFW を使えない人物がいれば、訳す前に OFF にする(キャラクターの年齢は、いまの登録で確かめる)
+      const limited = art.nsfw ? limitNsfw(art, await loadCatalog(art)) : art;
+      if (limited !== art) setArt(limited);
+      if (!needsTranslation(limited)) return limited;
+      const next = await translateArtwork(settings, limited);
       setArt(next);
       return next;
     } catch (e) {
@@ -246,16 +261,21 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
     }
   };
 
-  const removeImage = async (img: ArtImage) => {
-    const ok = await ask("この画像を削除しますか?\n画像のファイルも消します。", { title: "削除", kind: "warning" });
+  const removeImages = async (imgs: ArtImage[]) => {
+    if (!imgs.length) return;
+    const ok = await ask(`${imgs.length === 1 ? "この画像" : `選んだ${imgs.length}枚の画像`}を削除しますか?\n画像のファイルも消します。元に戻せません。`, { title: "削除", kind: "warning" });
     if (!ok) return;
+    const ids = new Set(imgs.map((i) => i.id));
+    const without = (a: Artwork): Artwork => ({ ...a, images: a.images.filter((i) => !ids.has(i.id)) });
     try {
-      const next = { ...art, images: art.images.filter((i) => i.id !== img.id) };
-      await saveArtwork(next);
-      await deleteFile(art.id, img.file, "artworks").catch(() => undefined);
-      setArt(next);
-      if (!dirty) setSaved(JSON.stringify(next));
-      setShown(next.images[0]?.id);
+      // 保存していない構成の変更は、ここでは保存しない
+      const stored = without(JSON.parse(saved) as Artwork);
+      await saveArtwork(stored);
+      for (const img of imgs) await deleteFile(art.id, img.file, "artworks").catch(() => undefined);
+      setArt(without);
+      setSaved(JSON.stringify(stored));
+      if (shown && ids.has(shown)) setShown(art.images.find((i) => !ids.has(i.id))?.id);
+      setPicked(null);
     } catch (e) {
       setError(`削除できませんでした:${message(e)}`);
     }
@@ -281,6 +301,18 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
     } catch (e) {
       setError(`書き出せませんでした:${message(e)}`);
     }
+  };
+
+  const [fitNote, setFitNote] = useState("");
+  const fitBoxes = () => {
+    if (!catalog) return;
+    const r = fitHeights(art, catalog);
+    if (!r) {
+      setFitNote("身長の分かる人物が2人以上いるときに使えます(文章の人物は「170cm」のように書きます)。");
+      return;
+    }
+    set({ boxes: r.boxes });
+    setFitNote(`${r.heights.join("、")} に合わせました。${r.unknown ? `身長の分からない${r.unknown}人の枠は変えていません。` : ""}`);
   };
 
   const duplicate = async () => {
@@ -379,8 +411,8 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
           <label className="check">
             <input
               type="checkbox"
-              disabled={locked}
-              checked={art.nsfw}
+              disabled={locked || nsfwLimit !== null}
+              checked={art.nsfw && !nsfwLimit}
               onChange={(e) => setArt((x) => retranslateAll({ ...x, nsfw: e.target.checked }))}
             />
             NSFW
@@ -390,7 +422,13 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
             エンハンサーで全体の説明を詳しくする(MOSS-Image のみ)
           </label>
         </div>
+        {nsfwLimit && (
+          <p className="small-text" style={{ marginTop: -6 }}>
+            NSFW は使えません:{nsfwLimit}。
+          </p>
+        )}
         <p className="muted small-text" style={{ marginTop: -6 }}>
+          NSFW は、描く人物が全員、18歳以上と分かるときだけ使えます(登録したキャラクターはプロフィール、文章の人物は枠の年齢の欄を見ます)。それ以外では、いつも OFF として描きます。
           NSFW が OFF のときは、否定のプロンプトに nsfw, nude, explicit を足し、訳すときに表現を一般向けに和らげます。ON のときは足さず、文章のまま訳します。切り替えると、次に描くときに英語を訳し直します。
           エンハンサーは、MOSS-Image のテキストエンコーダーが場面・背景の説明を詳しい英語に書き直します(枠の中身はそのまま渡します)。描くたびに1回通すので、少し時間がかかります。
         </p>
@@ -405,6 +443,14 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
 
       <section className="card">
         <h3>配置</h3>
+        {boxes.filter((b) => b.kind === "character").length > 1 && (
+          <div className="row">
+            <button disabled={locked || !catalog || catalogFor !== usedIds} onClick={fitBoxes} title="人物の枠の高さを身長の比に合わせ、足元をそろえます">
+              身長に合わせて枠をそろえる
+            </button>
+            <span className="muted small-text">{fitNote || "背丈は枠の高さで決まります。全身が入る枠にしてから押してください。"}</span>
+          </div>
+        )}
         <ArtLayoutEditor boxes={boxes} width={width} height={height} backdrop={bgUrl} problems={problems} disabled={locked} onChange={(b) => set({ boxes: b })} />
       </section>
 
@@ -432,9 +478,31 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
 
         {art.images.length > 0 && (
           <>
+            <div className="row">
+              {picked === null ? (
+                <button className="small" disabled={locked} onClick={() => setPicked([])}>
+                  まとめて選ぶ
+                </button>
+              ) : (
+                <>
+                  <button className="small primary" disabled={locked || !picked.length} onClick={() => void removeImages(art.images.filter((i) => picked.includes(i.id)))}>
+                    選んだ{picked.length}枚を削除
+                  </button>
+                  <button className="small" disabled={locked} onClick={() => setPicked(picked.length === art.images.length ? [] : art.images.map((i) => i.id))}>
+                    {picked.length === art.images.length ? "すべて外す" : "すべて選ぶ"}
+                  </button>
+                  <button className="small ghost" onClick={() => setPicked(null)}>
+                    やめる
+                  </button>
+                </>
+              )}
+            </div>
             <div className="row candidates" style={{ flexWrap: "wrap" }}>
               {art.images.map((img) => (
-                <ResultThumb key={img.id} art={art} img={img} active={img.id === shown} onClick={() => setShown(img.id)} />
+                <ResultThumb key={img.id} art={art} img={img} active={img.id === shown} picked={picked ? picked.includes(img.id) : undefined} onClick={() => {
+                    setShown(img.id);
+                    if (picked) setPicked(picked.includes(img.id) ? picked.filter((x) => x !== img.id) : [...picked, img.id]);
+                  }} />
               ))}
             </div>
             {shownImg && (
@@ -447,7 +515,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
                   <button className="small" onClick={() => void exportShown()}>
                     {isWeb ? "画像をダウンロード" : "画像を書き出す"}
                   </button>
-                  <button className="small ghost" disabled={locked} onClick={() => void removeImage(shownImg)}>
+                  <button className="small ghost" disabled={locked} onClick={() => void removeImages([shownImg])}>
                     この画像を削除
                   </button>
                 </div>

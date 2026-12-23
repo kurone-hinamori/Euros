@@ -197,6 +197,8 @@ function EquipmentEditor(props: {
       setError("装備品の説明を書いてください。");
       return;
     }
+    // 選んだだけでまだ保存していない画像も、比べられるよう一覧に残す
+    if (image) addMade(image.bytes, image.ext);
     setBusy("generate");
     try {
       let ref: Uint8Array | null = null;
@@ -280,7 +282,7 @@ function EquipmentEditor(props: {
           }}
         >
           {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "見本"} /> : <div className="noimage">画像をここにドロップ</div>}
-          <MadeStrip made={made} active={image?.bytes} onPick={(b) => setImage(pngImage(b, "png"))} />
+          <MadeStrip made={made} active={image?.bytes} original={{ url: savedUrl, active: image === undefined, onPick: () => setImage(undefined) }} onPick={(b, ext) => setImage(pngImage(b, ext))} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
               画像を選ぶ
@@ -312,15 +314,15 @@ function EquipmentEditor(props: {
             <EquipmentPicker label={similar ? "ほかの装備品に似せる" : "前の装備品に似せる"} disabled={!!busy} exclude={o ? [o.id] : []} onlyWithImage onPick={setSimilar} />
             <div className="row" style={{ margin: "6px 0 0" }}>
               {busy === "generate" ? (
-                <button className="small" onClick={job.cancel}>
+                <button className="big" onClick={job.cancel}>
                   中断
                 </button>
               ) : (
-                <button className="small" disabled={!!busy} onClick={() => void generate()}>
+                <button className="primary big" disabled={!!busy} onClick={() => void generate()}>
                   {shownUrl ? "作り直す" : "画像を作る"}
                 </button>
               )}
-              <CountSelect value={count} onChange={setCount} disabled={!!busy} small />
+              <CountSelect value={count} onChange={setCount} disabled={!!busy} />
             </div>
             <JobStatus state={job.state} small />
           </div>

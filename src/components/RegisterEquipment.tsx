@@ -18,11 +18,13 @@ export function RegisterEquipment(props: { settings: Settings; ch: Character; re
   // 見本の画像にする区画。構成 1 のシートは、装備品の区画があればそれを、なければ(前の版では武器は小物に入っていた)小物の区画を先に出す。
   // 構成 2 のシートには装備品だけの絵がないので、正面の立ち姿か備考の区画から選ぶ
   const crops = useMemo(() => {
-    const region = (label: string) => sheetRegions(rev.layout).find((r) => r.label === label)!.box;
+    const region = (label: string) => sheetRegions(rev, ch.revisions).find((r) => r.label === label)?.box;
+    // 備考のないシートには、備考の区画もない
+    const notes = rev.layout === 2 ? region("備考") : undefined;
     if (rev.layout === 2)
       return [
         { key: "front", label: "正面の立ち姿", box: region("正面") },
-        { key: "notes", label: "備考の区画", box: region("備考") },
+        ...(notes ? [{ key: "notes", label: "備考の区画", box: notes }] : []),
         { key: "none", label: "画像なし(説明だけ)" },
       ] as { key: string; label: string; box?: Box1000 }[];
     const parts = detailParts(a, ch.sheet.notHuman);
@@ -35,7 +37,7 @@ export function RegisterEquipment(props: { settings: Settings; ch: Character; re
     list.push({ key: "detail", label: "衣装・小物の区画の全体", box: region("衣装・小物") });
     list.push({ key: "none", label: "画像なし(説明だけ)" });
     return list;
-  }, [a, ch.sheet.notHuman, rev.layout]);
+  }, [a, ch.sheet.notHuman, ch.revisions, rev]);
 
   const first = a.equipment.ja.trim() ? a.equipment : a.accessories;
   const [name, setName] = useState(equipmentNameOf(ch.profile.name));

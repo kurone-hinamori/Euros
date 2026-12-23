@@ -6,7 +6,8 @@ import { engineOf } from "../lib/comfy";
 import { outfitReference, wearOutfit, wearSummaryEn } from "../lib/outfits";
 import { type EquipMode, equip, equipSummaryEn, equipmentReference } from "../lib/equipment";
 import { applyInstruction, translateFields, translateSheetItems } from "../lib/prompts";
-import { detailChanges, expressionChanges, profileLines, sheetNegative, sheetPrompt, textChanges } from "../lib/sheet";
+import { adultText } from "../lib/artwork";
+import { detailChanges, expressionChanges, profileLines, sheetNegative, sheetPrompt, sheetRegions, textChanges } from "../lib/sheet";
 import { figureText, normalizeFigure } from "../lib/figure";
 import { loadCharacter, loadFile, saveCharacter } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
@@ -30,10 +31,10 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Method = Revision["method"];
 
 const METHODS: { key: Method; label: string; desc: string }[] = [
+  { key: "fresh", label: "新しく描く", desc: "直した説明で、別の seed から描き直します。" },
   { key: "reference", label: "いまのシートを参照して直す", desc: "いまのシートを見せて、変わる所だけを描き直します。全体の雰囲気を保ちやすい方法です。" },
   { key: "redraw", label: "範囲だけ描き直す", desc: "選んだ範囲だけを描き直し、範囲の外はいまのシートのまま残します。" },
   { key: "same_seed", label: "同じ seed で描き直す", desc: "直した説明で、同じ seed から描き直します。構図は近くなりますが、細部は変わります。" },
-  { key: "fresh", label: "新しく描く", desc: "直した説明で、別の seed から描き直します。" },
 ];
 
 /** このセッションで反映した修正指示(取り消せるよう、変える前の値を持つ) */
@@ -72,7 +73,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   const [note, setNote] = useState("");
   /** 登録した装備品を、いまの装備品に足すか、持ち替えるか */
   const [equipMode, setEquipMode] = useState<EquipMode>("replace");
-  const [method, setMethod] = useState<Method>("reference");
+  const [method, setMethod] = useState<Method>("fresh");
   const [boxes, setBoxes] = useState<Box1000[]>([]);
   const [candidates, setCandidates] = useState<EditCandidate[]>([]);
   const [chosen, setChosen] = useState(-1);
@@ -326,8 +327,9 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       const withBase = used === "reference";
       // いまのシートを元にする描き方は、そのシートの構成のまま。描き直すときは、いまの構成にする
       const layout: SheetLayout = used === "reference" || used === "redraw" ? baseLayout : SHEET_LAYOUT;
-      const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
-      const negative = def.negative ? sheetNegative(sh, layout) : "";
+      const adult = layout === 2 ? adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height) : "";
+      const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, adult, base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
+      const negative = def.negative ? sheetNegative(sh, layout, adult) : "";
       const refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
       const baseImage = { name: `${ch.id}-${base.id}.png`, bytes: baseBytes };
       return {
@@ -526,7 +528,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         )}
 
         {method === "redraw" ? (
-          <RegionSelector src={baseUrl} layout={baseLayout} boxes={boxes} onChange={setBoxes} disabled={busy} />
+          <RegionSelector src={baseUrl} regions={sheetRegions(base, ch.revisions)} boxes={boxes} onChange={setBoxes} disabled={busy} />
         ) : (
           <SheetViewer src={current ? urls[chosen] : baseUrl} label={current ? `候補 ${chosen + 1}` : "いまのキャラクターシート"} />
         )}

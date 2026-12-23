@@ -129,7 +129,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
   };
 
   /** 作った画像の1枚を見本にする(見本の URL は作った画像の一覧とは別に持つ) */
-  const pickMade = (bytes: Uint8Array) => setImage({ bytes, ext: "png", url: URL.createObjectURL(new Blob([bytes as BlobPart], { type: "image/png" })) });
+  const pickMade = (bytes: Uint8Array, ext = "png") => setImage({ bytes, ext, url: URL.createObjectURL(new Blob([bytes as BlobPart], { type: "image/png" })) });
 
   /** 日本語を直した項目を英語にする */
   const translate = async (): Promise<Appearance | null> => {
@@ -161,6 +161,8 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
       setError("衣装か小物の説明を書いてください。");
       return;
     }
+    // 選んだだけでまだ保存していない画像も、比べられるよう一覧に残す
+    if (image) addMade(image.bytes, image.ext);
     setBusy("generate");
     try {
       const [width, height] = OUTFIT_IMAGE_SIZE;
@@ -231,7 +233,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
           }}
         >
           {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "見本"} /> : <div className="noimage">画像をここにドロップ</div>}
-          <MadeStrip made={made} active={image?.bytes} onPick={pickMade} />
+          <MadeStrip made={made} active={image?.bytes} original={{ url: savedUrl, active: image === undefined, onPick: () => setImage(undefined) }} onPick={pickMade} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
               画像を選ぶ
@@ -253,15 +255,15 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
             </select>
             <div className="row" style={{ margin: "6px 0 0" }}>
               {busy === "generate" ? (
-                <button className="small" onClick={job.cancel}>
+                <button className="big" onClick={job.cancel}>
                   中断
                 </button>
               ) : (
-                <button className="small" disabled={!!busy} onClick={() => void generate()}>
+                <button className="primary big" disabled={!!busy} onClick={() => void generate()}>
                   {shownUrl ? "作り直す" : "画像を作る"}
                 </button>
               )}
-              <CountSelect value={count} onChange={setCount} disabled={!!busy} small />
+              <CountSelect value={count} onChange={setCount} disabled={!!busy} />
             </div>
             <JobStatus state={job.state} small />
           </div>
@@ -275,6 +277,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
           </label>
           <AppearanceEditor
             keys={OUTFIT_KEYS}
+            rows={{ outfit: 6 }}
             appearance={appearance}
             from={from}
             disabled={!!busy}

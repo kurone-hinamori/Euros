@@ -22,6 +22,8 @@ export function AppearanceEditor(props: {
   keys?: readonly AppearanceKey[];
   /** 項目ごとに、欄の下に出すもの(「画像から補う」など) */
   extra?: (k: AppearanceKey) => ReactNode;
+  /** 欄の高さ(行数)。既定は 2 行 */
+  rows?: Partial<Record<AppearanceKey, number>>;
 }) {
   const { appearance: a, from } = props;
   const [showEn, setShowEn] = useState(false);
@@ -41,8 +43,8 @@ export function AppearanceEditor(props: {
                 {APPEARANCE_LABEL[k]}
                 {stale.includes(k) && <span className="tag">英語が古い</span>}
               </span>
-              <textarea rows={2} disabled={props.disabled} value={a[k].ja} onChange={(e) => set(k, "ja", e.target.value)} />
-              {showEn && <textarea className="en" rows={2} disabled={props.disabled} value={a[k].en} onChange={(e) => set(k, "en", e.target.value)} />}
+              <textarea rows={props.rows?.[k] ?? 2} disabled={props.disabled} value={a[k].ja} onChange={(e) => set(k, "ja", e.target.value)} />
+              {showEn && <textarea className="en" rows={props.rows?.[k] ?? 2} disabled={props.disabled} value={a[k].en} onChange={(e) => set(k, "en", e.target.value)} />}
             </label>
             {props.extra?.(k)}
           </div>

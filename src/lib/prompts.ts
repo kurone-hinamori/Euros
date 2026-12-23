@@ -10,9 +10,10 @@ import { MAX_DETAILS } from "./sheet";
 const EN_RULES = `en は画像生成に使う英語です。
 - 見た目だけを、具体的な英語の語句で書く(色・長さ・形・素材・模様)。比喩や性格、物語は書かない。
 - 色は "pale blue" "dark brown" のように明るさまで書く。長さは "shoulder-length" "waist-length" のように体の位置で書く。
-- 身長は "short, about 150 cm, petite build" のように、cm と見た目の印象の両方で書く。
+- 身長は "about 150 cm, short adult stature" のように、cm と見た目の印象の両方で書く。大人なら "petite" "small build" "tiny" は使わない(子供の体つきに描かれる)。
 - 説明がない項目は、ほかの項目と合う無難なデザインを考えて埋める(空にしない)。ただし equipment と other は、説明になければ空にする(武器などを勝手に足さない)。
-- 1項目は1〜3文か、カンマ区切りの語句。`;
+- 1項目は1〜3文か、カンマ区切りの語句。
+- outfit と accessories は、服や小物の作り(形・丈・開きの位置と大きさ・布・飾り)だけを書く。着る人の体つき(胸の大きさや谷間、腰の細さなど)は、日本語にあっても英語に入れず、布の形に言い換える("an opening at the chest" など)。入れると、だれが着てもその体つきに描かれる。`;
 
 const JA_RULES = `ja は人が読んで直す日本語です。en と同じ内容を、自然で短い日本語で書く。`;
 
@@ -218,7 +219,7 @@ const SUBJECT_TEXT: Record<ImageSubject, string> = {
   character: `画像はキャラクターシートです。同じ人物を正面・横・後ろなどから描き、表情の顔や細部の拡大、プロフィールの文字が並ぶことがあります。
 人物そのもののデザインだけを書いてください。表情の違い、ポーズ、シートの並べ方、背景、文字、絵の描き方(線や塗り)は書かない。身長や年齢のように、絵から決められない数値も書かない。`,
   outfit: `画像は衣装の見本です。透明人間が着ているように、人を描かずに服と小物だけを正面・横・後ろから描いたものが多いです。
-服と身に着ける小物のデザインだけを書いてください。人がいないこと、並べ方、背景は書かない。`,
+服と身に着ける小物のデザインだけを書いてください。着る人の体つき(胸や腰のふくらみなど)は書かない。人がいないこと、並べ方、背景は書かない。`,
   equipment: `画像は装備品(武器・盾・杖・道具など)の見本です。
 物のデザインだけを書いてください。置き方、並べ方、背景、持ち方は書かない。`,
 };
@@ -227,6 +228,20 @@ const LOOK_AT: Record<ImageSubject, string> = {
   character: "髪(色・長さ・前髪・横の髪・後ろ髪・結び方)、目、顔立ち、肌、体型、服(上・下・靴・靴下まで、襟・袖・裾・ボタン・模様・素材)、小物、手に持つ物",
   outfit: "服(上・下・靴・靴下まで、襟・袖・裾・ボタン・ポケット・模様・素材・縫い目)、身に着ける小物",
   equipment: "全体の形、長さの割合、刃や先の形、柄・握り・鍔、飾り、模様、色、素材",
+};
+
+/** 人物の外見の、項目ごとの範囲。似た項目(目と顔立ち、体型と肌)の内容が混ざらないように伝える */
+const FIELD_SCOPE: Record<AppearanceKey, string> = {
+  hair: "髪の色・長さ・髪型・前髪・結び方",
+  eyes: "目と、その周り(瞳の色・形・ハイライト・まつ毛・まぶた・二重・眉)",
+  face: "目と眉を除く顔(輪郭・あご・頬・鼻・口・唇・耳・ほくろ・そばかす・ひげ)",
+  skin: "肌そのもの(肌の色・明るさ・つや・質感・赤み・日焼け・しみ・傷・あざ・模様・タトゥー)。体の形や太さは入らない",
+  height: "身長",
+  body: "体の形(体格・肉付き・肩・胴・腰の位置・手足の長さと太さ)、しっぽや翼",
+  outfit: "服・靴・靴下",
+  accessories: "身に着ける小物(髪留め・眼鏡・首飾り・鞄など)",
+  equipment: "手に持つ武器や道具",
+  other: "ほかのどの項目にも入らない特徴",
 };
 
 /**
@@ -242,6 +257,12 @@ export async function findMissingDetails(
   const keys = input.keys;
   /** 見る所(「袖」など)。空なら全体を見る */
   const focus = input.focus?.trim() ?? "";
+  const person = input.subject === "character";
+  /** 1つの項目だけを補うときの、その項目の範囲 */
+  const scope = person && keys.length === 1 ? FIELD_SCOPE[keys[0]] : "";
+  // 人物では、頼んでいない項目にも分けられるようにしておき、あとで外す。
+  // 頼んだ項目しか選べないと、目の特徴が「顔立ち」に、体型が「肌」に入った
+  const choices: readonly AppearanceKey[] = person ? APPEARANCE_KEYS : keys;
   const seen = await chat(s, {
     messages: [
       {
@@ -250,7 +271,7 @@ export async function findMissingDetails(
 ${SUBJECT_TEXT[input.subject]}
 - 見る所:${LOOK_AT[input.subject]}。
 - 形・長さ・色の明るさ・模様・飾り・素材・付いている位置・左右の違いを具体的に書く。
-- はっきり見えるものだけを書く。小さくて分からない所は推測しない。${focus ? `\n- 今回は「${focus}」だけを書き出す。ほかの所は書かない。その代わり「${focus}」は、形・付き方・縁や飾り・左右の違いまで、ふだんより細かく書く。` : ""}`,
+- はっきり見えるものだけを書く。小さくて分からない所は推測しない。${focus ? `\n- 今回は「${focus}」だけを書き出す。ほかの所は書かない。その代わり「${focus}」は、形・付き方・縁や飾り・左右の違いまで、ふだんより細かく書く。` : ""}${scope ? `\n- 書き出してよいのは、次の範囲だけ:${scope}。範囲の外のものは書かない。範囲の中に特徴が少なければ、少ないままでよい。` : ""}`,
       },
       { role: "user", content: focus ? `この画像の「${focus}」のデザインを書き出してください。` : "この画像のデザインを書き出してください。", images: [input.image] },
     ],
@@ -267,8 +288,8 @@ ${SUBJECT_TEXT[input.subject]}
 
 - 説明が大まかにしか書いていない所(「ポニーテール」だけで結ぶ位置がない、「Tシャツ」だけで襟の形がない、など)も、書き出したデザインに細かい点があれば挙げる。
 - 説明にもう同じことが書いてあるものは挙げない。言い方を変えただけのものも挙げない。説明と食い違うものも挙げない。
-- 絵を描き直すときに違いが出やすい所を優先する。1つの語句には1つのことだけを書く。多くても 10 個。${focus ? `\n- 今回は「${focus}」に関するものだけを挙げる。ほかの所のものは、説明になくても挙げない。` : ""}
-- key はその語句を足す項目(${keys.join(", ")})。項目の説明に続けて読める語句にする(元の説明は書き直さない)。
+- 絵を描き直すときに違いが出やすい所を優先する。1つの語句には1つのことだけを書く。多くても 10 個。${scope ? `\n- 今回挙げてよいのは、次の範囲のものだけ:${scope}。ほかに見つからなければ、additions は空にする。` : ""}${focus ? `\n- 今回は「${focus}」に関するものだけを挙げる。ほかの所のものは、説明になくても挙げない。` : ""}
+- key はその語句が入る項目。${person ? `内容に合うものを、次の範囲から正しく選ぶ:\n${choices.map((k) => `  - ${k}:${FIELD_SCOPE[k]}`).join("\n")}\n- ` : `(${keys.join(", ")})。`}項目の説明に続けて読める語句にする(元の説明は書き直さない)。
 
 出力は JSON の additions です。それぞれ key、ja、en を持ちます。
 - en は画像生成に使う英語の語句(例:"a small silver star-shaped clip on the left side of the bangs")。色は明るさまで、長さや位置は体の部分で書く。
@@ -281,7 +302,7 @@ ${SUBJECT_TEXT[input.subject]}
       properties: {
         additions: {
           type: "array",
-          items: { type: "object", properties: { key: { type: "string", enum: [...keys] }, ja: { type: "string" }, en: { type: "string" } }, required: ["key", "ja", "en"] },
+          items: { type: "object", properties: { key: { type: "string", enum: [...choices] }, ja: { type: "string" }, en: { type: "string" } }, required: ["key", "ja", "en"] },
         },
       },
       required: ["additions"],

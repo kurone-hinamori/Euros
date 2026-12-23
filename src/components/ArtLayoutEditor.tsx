@@ -41,16 +41,18 @@ export function BiText(props: { label: string; value: ArtText; rows?: number; pl
 }
 
 /** 登録したものを選ぶか、文章で書くか */
-function SourceField(props: {
+function SourceField<T extends ArtSource>(props: {
   label: string;
-  value: ArtSource | undefined;
+  value: T | undefined;
   /** 「使わない」を選べるときの言葉(衣装の「キャラクターの衣装のまま」など) */
   noneLabel?: string;
   textLabel: string;
   placeholder: string;
   picker: (onPick: (id: string, name: string) => void) => React.ReactNode;
   disabled?: boolean;
-  onChange: (v: ArtSource | undefined) => void;
+  /** 文章で書くときに、文の上に置く欄 */
+  textExtra?: React.ReactNode;
+  onChange: (v: T | ArtSource | undefined) => void;
 }) {
   const v = props.value;
   const mode = v?.id ? "registered" : v?.text ? "text" : "none";
@@ -72,7 +74,8 @@ function SourceField(props: {
           </button>
         )}
       </div>
-      {mode === "text" && <BiText label={props.textLabel} placeholder={props.placeholder} value={v!.text!} disabled={props.disabled} onChange={(t) => props.onChange({ text: t })} />}
+      {mode === "text" && props.textExtra}
+      {mode === "text" && <BiText label={props.textLabel} placeholder={props.placeholder} value={v!.text!} disabled={props.disabled} onChange={(t) => props.onChange({ ...v!, text: t })} />}
     </div>
   );
 }
@@ -240,6 +243,18 @@ export function ArtLayoutEditor(props: {
                   placeholder="例)白髪の老人の魔法使い。長いひげ"
                   disabled={props.disabled}
                   picker={(pick) => <CharacterPicker label="登録したキャラクターから選ぶ" disabled={props.disabled} onPick={(c) => pick(c.id, c.name || "名前なし")} />}
+                  textExtra={
+                    <label className="field">
+                      <span>年齢</span>
+                      <input
+                        style={{ width: 120 }}
+                        placeholder="例)25"
+                        value={sel.character?.age ?? ""}
+                        disabled={props.disabled}
+                        onChange={(e) => update(sel.id, (b) => ({ ...b, character: { ...b.character, age: e.target.value } }))}
+                      />
+                    </label>
+                  }
                   onChange={(v) => update(sel.id, (b) => ({ ...b, character: v ?? {} }))}
                 />
                 <SourceField
