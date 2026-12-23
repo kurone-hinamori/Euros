@@ -1,6 +1,6 @@
 import type { Appearance, ArtBox, ArtImage, ArtText, Artwork, Background, Box1000, Character, Outfit, Settings, TimeOfDay } from "../types";
 import { placeText } from "./background";
-import { ARTWORK_SCHEMA_VERSION, ART_SIZE } from "../types";
+import { APPEARANCE_KEYS, APPEARANCE_LABEL, ARTWORK_SCHEMA_VERSION, ART_SIZE } from "../types";
 import { DEFAULT_NEGATIVE, type EngineDef } from "./comfy";
 import { chatJson } from "./ollama";
 import { wearOutfit } from "./outfits";
@@ -163,21 +163,78 @@ const ADULT_AGE = 18;
 const MINOR_WORDS =
   /未成年|未就学|幼児|幼稚園|保育園児|園児|児童|小学|中学|高校|女子高|男子高|[小中高][1-3](?![\d.人つ個])|小[4-6](?![\d.人つ個])|少女|少年|幼女|幼い|幼さ|幼げ|幼く|あどけな|童顔|ロリ|ショタ|子供|子ども|こども|赤ちゃん|赤ん坊|10代|十代|ティーン|\b(?:jk|jc|js|under-?age|minors?|child|children|childish|childlike|kids?|toddlers?|infants?|bab(?:y(?![ -](?:blue|pink|bangs|hairs?|breath))|ies)|lol[iy]s?|lolita|shotas?|pre-?teens?|teens?|teenage[rd]?s?|adolescents?|(?:little|young) (?:girl|boy)s?|youthful|(?:school|high ?school|middle ?school|elementary)[ -]?(?:girl|boy|student|kid)s?)\b/i;
 
-const normalize = (t: string) => t.normalize("NFKC");
+/** 全角・半角をそろえ、見えない文字(言葉の間に挟むと、下の確かめをすり抜ける)を除く */
+const normalize = (t: string) => t.normalize("NFKC").replace(/\p{Cf}/gu, "");
 
-/** 文章に、18歳未満の年齢が書いてある(「17歳」「17-year-old」「aged 17」) */
-function writesMinorAge(t: string): boolean {
-  const ages = [...t.matchAll(/(\d+)\s*(?:歳|才|[- ]?years?[- ]old|\s?yo\b)|\baged?\s+(\d+)/gi)];
-  return ages.some((m) => Number(m[1] ?? m[2]) < ADULT_AGE);
+const KANJI_DIGITS = "〇一二三四五六七八九";
+
+/** 漢数字を数にする(「十七」「二〇」「百二十」) */
+function kanjiNumber(t: string): number {
+  if (!/[十百千]/.test(t)) return Number([...t].map((c) => KANJI_DIGITS.indexOf(c)).join(""));
+  let sum = 0;
+  let n = 0;
+  for (const c of t) {
+    const unit = { 十: 10, 百: 100, 千: 1000 }[c];
+    if (unit) {
+      sum += (n || 1) * unit;
+      n = 0;
+    } else n = KANJI_DIGITS.indexOf(c);
+  }
+  return sum + n;
 }
 
-const suggestsMinor = (t: string) => MINOR_WORDS.test(normalize(t)) || writesMinorAge(normalize(t));
+const EN_ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+const EN_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
 
-/** 年齢の欄から、18歳以上とはっきり分かる(数字がいくつもあれば、一番小さいものを見る) */
+/** 漢数字と英語の数の言葉を、算用数字にする */
+function toDigits(t: string): string {
+  const ones = EN_ONES.slice(1, 10).join("|");
+  return t
+    .replace(/[〇一二三四五六七八九十百千]+/g, (m) => String(kanjiNumber(m)))
+    .replace(new RegExp(`\\b(${EN_TENS.join("|")})(?:[- ](${ones}))?\\b`, "gi"), (_, a: string, b?: string) => String((EN_TENS.indexOf(a.toLowerCase()) + 2) * 10 + (b ? EN_ONES.indexOf(b.toLowerCase()) : 0)))
+    .replace(new RegExp(`\\b(${EN_ONES.join("|")})\\b`, "gi"), (m) => String(EN_ONES.indexOf(m.toLowerCase())));
+}
+
+/** 文章に書いてある、18歳未満の年齢(「17歳」「十七歳」「17-year-old」「age: 17」「under 18」)。なければ null。読み取れない年齢も返す */
+function minorAgeIn(text: string): string | null {
+  const word = text.match(/\b(?:thirteen|fourteen|fifteen|sixteen|seventeen)\b/i);
+  if (word) return word[0];
+  const t = toDigits(text);
+  const ages = [
+    ...t.matchAll(/(\d+)\s*(?:歳|才|さい|[- ]?(?:years?|yrs?)[- ]?(?:old|of age)|\s?y\s?[/.]?\s?o\b)/gi),
+    ...t.matchAll(/(?:\bage[ds]?\b|年齢|年は)[^\p{L}\d]{0,4}(?:(?:is|of|about|around|only|は|が)[^\p{L}\d]{0,3})?(\d+)/giu),
+  ];
+  const minor = ages.find((m) => Number(m[1]) < ADULT_AGE);
+  if (minor) return minor[0];
+  const limit = t.match(/\d+\s*[歳才]\s*(?:未満|以下)|\d+[- ](?:or|and) (?:younger|under)\b/i);
+  if (limit) return limit[0];
+  const under = [...t.matchAll(/\b(?:under|below|younger than|less than)\s+(?:the age of\s+)?(\d+)\b/gi)].find((m) => Number(m[1]) <= 20);
+  if (under) return under[0];
+  // 「数歳」のように、数の分からない年齢
+  return t.replace(/\d\s*歳/g, "").match(/(?<![\d万])\s*歳/) ? "数の分からない「歳」" : null;
+}
+
+/** 未成年や幼い見た目を表す言葉(なければ null)。理由の文に出す */
+function minorHint(text: string): string | null {
+  const t = normalize(text);
+  return (t.match(MINOR_WORDS)?.[0] ?? minorAgeIn(t))?.replace(/\s+/g, " ").trim() || null;
+}
+
+/** 欄の名前と文章の組から、最初に引っかかったものを「場面の説明に「…」」の形で返す */
+function findMinor(fields: [label: string, text: string][]): string | null {
+  for (const [label, text] of fields) {
+    const hint = minorHint(text);
+    if (hint) return `${label}に、未成年や幼い見た目を表す言葉「${hint}」があります`;
+  }
+  return null;
+}
+
+/** 年齢の欄から、18歳以上とはっきり分かる。「25」「25歳」「約25歳」「20代後半」の形だけを認め、ほかの書き方は分からないことにする */
 function isAdultAge(age: string): boolean {
-  const t = normalize(age).replace(/(\d),(?=\d{3})/g, "$1");
-  const nums = (t.match(/\d+/g) ?? []).map(Number);
-  return nums.length > 0 && Math.min(...nums) >= ADULT_AGE && !/未満|以下|ヶ月|か月|カ月|months?/i.test(t) && !suggestsMinor(t);
+  const t = toDigits(normalize(age).trim()).replace(/(\d),(?=\d{3})/g, "$1");
+  if (/^[2-9]0代(?:前半|半ば|後半)?$/.test(t)) return true;
+  const m = t.match(/^約?\s*(\d{1,6})\s*(?:歳|才|years? old)?$/i);
+  return !!m && Number(m[1]) >= ADULT_AGE;
 }
 
 const bothTexts = (t: { ja: string; en: string } | undefined) => (t ? `${t.ja}\n${t.en}` : "");
@@ -194,31 +251,78 @@ export function nsfwBlock(a: Artwork, cat: ArtCatalog): string | null {
     if (!b.character?.id) {
       const who = b.character?.text?.ja.trim().slice(0, 10) || "文章の人物";
       if (!isAdultAge(b.character?.age ?? "")) return `「${who}」が18歳未満か、年齢の欄に18以上の数字がありません`;
-      if (suggestsMinor(bothTexts(b.character?.text))) return `「${who}」の説明に、未成年や幼い見た目を表す言葉があります`;
+      const found = findMinor([[`「${who}」の説明`, bothTexts(b.character?.text)]]);
+      if (found) return found;
       continue;
     }
     const c = cat.characters[b.character.id];
     if (!c) return "見つからないキャラクターがいるので、年齢を確かめられません";
     const name = c.profile.name || "名前のないキャラクター";
-    if (!isAdultAge(c.profile.age)) return `「${name}」が18歳未満か、年齢がはっきりしません`;
-    const { equipment: _, ...look } = c.appearance;
-    if (suggestsMinor([c.profile.role, c.profile.species, ...Object.values(look).map(bothTexts)].join("\n"))) return `「${name}」の説明に、未成年や幼い見た目を表す言葉があります`;
+    if (!isAdultAge(c.profile.age)) return `「${name}」が18歳未満か、年齢がはっきりしません(「25」「25歳」のように、数字だけで書いてください)`;
+    const found = findMinor([
+      [`「${name}」の立場・職業`, c.profile.role ?? ""],
+      [`「${name}」の種族`, c.profile.species ?? ""],
+      ...APPEARANCE_KEYS.filter((k) => k !== "equipment").map((k): [string, string] => [`「${name}」の外見の「${APPEARANCE_LABEL[k]}」`, bothTexts(c.appearance[k])]),
+    ]);
+    if (found) return found;
   }
   const bg = a.background.id ? cat.backgrounds[a.background.id] : undefined;
-  const texts = [
-    bothTexts(a.scene),
-    bg ? placeText(bg) : bothTexts(a.background.text),
-    ...a.boxes.flatMap((b) => {
+  if (/chibi|ちび|デフォルメ/i.test(normalize(a.style))) return "塗り方が、子供のような頭身の絵(ちびキャラ)になっています";
+  const kinds = { character: "人物", object: "物", text: "文字" } as Record<string, string>;
+  return findMinor([
+    ["塗り方", a.style],
+    ["場面の説明", bothTexts(a.scene)],
+    ["背景の説明", bg ? placeText(bg) : bothTexts(a.background.text)],
+    ...a.boxes.flatMap((b, i): [string, string][] => {
       const o = b.outfit?.id ? cat.outfits[b.outfit.id] : undefined;
-      return [bothTexts(b.action), b.text ?? "", b.outfit?.id ? `${bothTexts(o?.outfit)}\n${bothTexts(o?.accessories)}` : bothTexts(b.outfit?.text)];
+      const at = `${i + 1}番目の枠(${kinds[b.kind] ?? "物"})の`;
+      return [
+        [`${at}していること・見た目`, bothTexts(b.action)],
+        [`${at}文字`, b.text ?? ""],
+        [`${at}衣装`, b.outfit?.id ? bothTexts(o?.outfit) : bothTexts(b.outfit?.text)],
+        [`${at}衣装の小物`, b.outfit?.id ? bothTexts(o?.accessories) : ""],
+      ];
     }),
-  ];
-  if (suggestsMinor(texts.join("\n"))) return "場面・枠・衣装などの文章に、未成年や幼い見た目を表す言葉があります";
-  return null;
+  ]);
 }
 
-/** NSFW を使えない作品なら OFF にし、ON のときの訳を残さないよう、日本語のある文を訳し直すことにする */
-export const limitNsfw = (a: Artwork, cat: ArtCatalog): Artwork => (a.nsfw && nsfwBlock(a, cat) ? retranslateAll({ ...a, nsfw: false }) : a);
+/** NSFW を使えない作品なら OFF にし、ON のときの英語を消して、日本語から訳し直すことにする */
+export function limitNsfw(a: Artwork, cat: ArtCatalog): Artwork {
+  if (!a.nsfw || !nsfwBlock(a, cat)) return a;
+  const clear = (t: ArtText): ArtText => (t.ja.trim() ? { ...t, en: "", from: "" } : t);
+  return {
+    ...a,
+    nsfw: false,
+    scene: clear(a.scene),
+    background: a.background.text ? { ...a.background, text: clear(a.background.text) } : a.background,
+    boxes: a.boxes.map((b) => ({
+      ...b,
+      action: clear(b.action),
+      ...(b.character?.text ? { character: { ...b.character, text: clear(b.character.text) } } : {}),
+      ...(b.outfit?.text ? { outfit: { ...b.outfit, text: clear(b.outfit.text) } } : {}),
+    })),
+  };
+}
+
+/** NSFW を使えない作品の説明にあってはいけない、性的な言葉(色の名前の nude は除く) */
+const SEXUAL_WORDS =
+  /\b(?:nsfw|nud(?:e|ity)(?![ -](?:heels?|pumps?|shoes|lips?|lipstick|colou?r(?:ed)?|beige|pink|tone[ds]?|stockings|tights))|naked|topless|bottomless|undress(?:ed|ing)|cleavage|underboob|sideboob|nipples?|areolae?|genitals?|vagina|pussy|penis|cock|semen|cum|sex|sexy|sexual(?:ly)?|erotic(?:ism|ally)?|hentai|porn\w*|orgasm\w*|masturbat\w*|intercourse|fellatio|blowjob|bondage|seductive(?:ly)?|panties|lingerie|underwear)\b/i;
+
+/** ネガティブの使えないモデルに、一般向けだと伝える文 */
+const SAFE_RULE = "Safe for all ages: everyone is fully clothed and nothing is sexual.";
+
+/**
+ * 描く直前の確かめ。この作品を描けない理由(描けるなら null)。prompt は、実際に渡す文(エンハンサーの結果も含む)。
+ * NSFW を OFF にしても、英語だけで書いた文や訳し損ねた文が残ることがあるので、渡す文そのものを見る
+ */
+export function drawBlock(a: Artwork, cat: ArtCatalog, prompt: string): string | null {
+  if (needsTranslation(a)) return "日本語を直した文が、まだ英語になっていません";
+  const block = nsfwBlock(a, cat);
+  if (!block) return null;
+  if (a.nsfw) return `NSFW を ON にして描けません:${block}`;
+  const word = normalize(prompt).replaceAll(SAFE_RULE, "").match(SEXUAL_WORDS)?.[0];
+  return word ? `説明に性的な言葉(${word})があるので描けません。この作品では NSFW を使えません:${block}` : null;
+}
 
 const trimDot = (t: string) => t.trim().replace(/[.。]+$/, "");
 
@@ -447,7 +551,7 @@ export function artworkPrompt(a: Artwork, cat: ArtCatalog, engine: EngineDef, en
     texts.length ? `Only this text in the image: ${texts.map((t) => `"${(t.box.text ?? "").trim()}"`).join(", ")}.` : "No text, no letters, no signature.",
     "Not a character sheet: one scene, no panels, no multiple views.",
     // 否定のプロンプトを使えないモデルでは、ここで一般向けと伝える
-    !engine.negative && nsfwBlock(a, cat) ? "Safe for all ages: everyone is fully clothed and nothing is sexual." : "",
+    !engine.negative && nsfwBlock(a, cat) ? SAFE_RULE : "",
   ];
   const summary = (
     enhanced?.trim()

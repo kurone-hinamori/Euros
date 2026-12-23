@@ -1,6 +1,6 @@
 import type { ArtImage, Artwork, Settings } from "../types";
 import { type ComfyModels, type Graph, type ImageRequest, enhancePrompt, engineOf, generateImage, progressText } from "./comfy";
-import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, nsfwBlock } from "./artwork";
+import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, drawBlock, nsfwBlock } from "./artwork";
 import { randomSeed } from "./character";
 import { sameMachine, unloadModel } from "./ollama";
 import { listArtworks, saveArtwork, saveFile } from "./storage";
@@ -94,6 +94,8 @@ type ArtMeta = { seed: number; prompt: string; negative: string; cast: string[] 
 function artworkItems(plan: NonNullable<JobSpec["artwork"]>, models: ComfyModels, enhanced: string): JobSpec["items"] {
   const def = engineOf(models.engine);
   const out = artworkPrompt(plan.artwork, plan.catalog, def, enhanced || undefined);
+  const block = drawBlock(plan.artwork, plan.catalog, out.prompt);
+  if (block) throw new Error(block);
   const cast = out.boxes.filter((r) => r.box.kind === "character").map((r) => r.name);
   const negative = def.negative ? artworkNegative(plan.artwork) : "";
   return Array.from({ length: plan.count }, () => {
