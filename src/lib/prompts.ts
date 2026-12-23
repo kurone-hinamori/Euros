@@ -24,7 +24,8 @@ const EN_RULES = `en は画像生成に使う英語です。
 ${SIZE_RULES}
 - 説明がない項目は、ほかの項目と合う無難なデザインを考えて埋める(空にしない)。ただし equipment と other は、説明になければ空にする(武器などを勝手に足さない)。
 - 1項目は1〜3文か、カンマ区切りの語句。
-- outfit と accessories は、服や小物の作り(形・丈・開きの位置と大きさ・布・飾り)だけを書く。着る人の体つき(胸の大きさや谷間、腰の細さなど)は、日本語にあっても英語に入れず、布の形に言い換える("an opening at the chest" など)。入れると、だれが着てもその体つきに描かれる。`;
+- outfit と accessories は、服や小物の作り(形・丈・開きの位置と大きさ・布・飾り)だけを書く。着る人の体つき(胸の大きさや谷間、腰の細さなど)は、日本語にあっても英語に入れず、布の形に言い換える("an opening at the chest" など)。入れると、だれが着てもその体つきに描かれる。
+- outfit は、服全体の形(スカートやズボンの種類・広がり・丈)を最初の文に書く。「○○と△△の融合」「○○風」は、"fusion of a cheongsam and a maid outfit" のように服の名前を並べない(画像のモデルが名前の服の典型の形で描き、あとに書いたスカートの形を無視する)。日本語に書いてあるスカートの形を優先し、名前の服からは襟や刺繍などの細部だけを借りる。例:Aラインのロングスカートのチャイナ風メイド服 → "A black maid dress with Chinese-style details: a fitted bodice and a full, flared ankle-length A-line skirt with no slits"。スリットは、日本語に書いてあるときだけ書き、なければロングスカートに "with no slits" と書く。`;
 
 const JA_RULES = `ja は人が読んで直す日本語です。en と同じ内容を、自然で短い日本語で書く。`;
 

@@ -411,8 +411,9 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
           <label className="check">
             <input
               type="checkbox"
-              disabled={locked || nsfwLimit !== null}
-              checked={art.nsfw && !nsfwLimit}
+              // 使えない作品でも、OFF にはできる(ON にはできない)
+              disabled={locked || (!art.nsfw && nsfwLimit !== null)}
+              checked={art.nsfw}
               onChange={(e) => setArt((x) => retranslateAll({ ...x, nsfw: e.target.checked }))}
             />
             NSFW
@@ -424,7 +425,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
         </div>
         {nsfwLimit && (
           <p className="small-text" style={{ marginTop: -6 }}>
-            NSFW は使えません:{nsfwLimit}。
+            {art.nsfw ? "NSFW は使えないので、描くときに OFF にします" : "NSFW は OFF です(この作品では ON にできません)"}:{nsfwLimit}。
           </p>
         )}
         <p className="muted small-text" style={{ marginTop: -6 }}>

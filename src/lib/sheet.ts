@@ -547,7 +547,7 @@ function sheetPrompt2(input: SheetInput, engine: EngineDef): string {
   const item = (box: Box1000, caption: string, label = "character") => ({ label, caption, bbox: pixelBox(box, w, h) });
   const boxes = layout2Boxes(exps.length, details.length);
   // 背の低い大人は、立ち姿の枠ごとにも頭身を書く(全体の文だけでは、高い頭身に描かれやすかった)
-  const figure = input.adult?.match(/a compact adult figure[^,]*, a slightly large head and short legs/)?.[0];
+  const figure = input.adult?.match(/a (?:petite|compact) adult figure[^,]*, about [\d.]+ heads tall, a small head/)?.[0];
   const standing = figure ? `the character, ${figure}` : "the character";
   // 大人の体型は、立ち姿の枠ごとにも書く(全体の文だけでは、脚の長さや腰の高さがモデルの標準に寄った)
   const build = input.adult && trimDot(a.body.en) ? ` Body proportions of this figure: ${trimDot(a.body.en)}.` : "";

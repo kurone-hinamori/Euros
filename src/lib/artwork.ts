@@ -287,10 +287,15 @@ export function nsfwBlock(a: Artwork, cat: ArtCatalog): string | null {
     const found = findMinor(characterFields(name, c.profile, c.appearance));
     if (found) return found;
   }
-  const bg = a.background.id ? cat.backgrounds[a.background.id] : undefined;
   if (childlikeStyle(a.style)) return "塗り方が、子供のような頭身の絵(ちびキャラ)になっています";
+  return findMinor(workFields(a, cat));
+}
+
+/** 作品の、人物の登録のほかの説明の欄(名前と文章の組) */
+function workFields(a: Artwork, cat: ArtCatalog): [string, string][] {
+  const bg = a.background.id ? cat.backgrounds[a.background.id] : undefined;
   const kinds = { character: "人物", object: "物", text: "文字" } as Record<string, string>;
-  return findMinor([
+  return [
     ["塗り方", a.style],
     ["場面の説明", bothTexts(a.scene)],
     ["背景の説明", bg ? placeText(bg) : bothTexts(a.background.text)],
@@ -300,11 +305,11 @@ export function nsfwBlock(a: Artwork, cat: ArtCatalog): string | null {
       return [
         [`${at}していること・見た目`, bothTexts(b.action)],
         [`${at}文字`, b.text ?? ""],
-        [`${at}衣装`, b.outfit?.id ? bothTexts(o?.outfit) : bothTexts(b.outfit?.text)],
+        [`${at}衣装${o ? `「${o.name}」` : ""}`, b.outfit?.id ? bothTexts(o?.outfit) : bothTexts(b.outfit?.text)],
         [`${at}衣装の小物`, b.outfit?.id ? bothTexts(o?.accessories) : ""],
       ];
     }),
-  ]);
+  ];
 }
 
 /** NSFW を使えない作品なら OFF にし、ON のときの英語を消して、日本語から訳し直すことにする */
@@ -328,8 +333,8 @@ export function limitNsfw(a: Artwork, cat: ArtCatalog): Artwork {
 /** NSFW を使えない作品の説明にあってはいけない、性的な言葉(色の名前の nude は除く) */
 const SEXUAL_WORDS = new RegExp(
   [
-    /\b(?:nsfw|nud(?:es?|ity)(?![ -](?:heels?|pumps?|shoes|lips?|lipstick|colou?r(?:ed)?|beige|pink|tone[ds]?|stockings|tights))|naked|topless|bottomless|unclothed|undress(?:ed|ing)|(?:without|no) (?:any )?clothes|wearing nothing|bare[ -](?:breasts?|chest(?:ed)?|butt(?:ocks)?)|boobs?|tits|cleavage|underboob|sideboob|nipples?|areolae?|genital(?:s|ia)?|vagina|pussy|penis|cock|semen|cum|sex|sexy|sexual(?:ly)?|erotic(?:ism|ally)?|hentai|porn\w*|orgasm\w*|masturbat\w*|intercourse|fellatio|blowjob|bondage|seductive(?:ly)?|panties|lingerie|underwear)\b/,
-    /全裸|半裸|裸(?![足眼電馬])|ヌード(?!ル|カラー|ベージュ)|乳首|乳輪|下乳|横乳|巨乳|胸の谷間|性器|陰部|陰茎|膣|セックス|性交|(?<!\p{Script=Han})性的|(?<!ピ)エロ|エッチ|官能|自慰|オナニー|射精|精液|変態|下着|ランジェリー|パンティ/u,
+    /\b(?:nsfw|nud(?:es?|ity)(?![ -](?:heels?|pumps?|shoes|lips?|lipstick|colou?r(?:ed)?|beige|pink|tone[ds]?|stockings|tights))|naked|topless|bottomless|unclothed|undress(?:ed|ing)|(?:without|no) (?:any )?clothes|wearing nothing|bare[ -](?:breasts?|chest(?:ed)?|butt(?:ocks)?)|boobs?|tits|cleavage|underboob|sideboob|nipples?|areolae?|genital(?:s|ia)?|vagina|pussy|penis|cock|semen|cum|sex|sexy|sexual(?:ly)?|erotic(?:ism|ally)?|hentai|porn\w*|orgasm\w*|masturbat\w*|intercourse|fellatio|blowjob|bondage|seductive(?:ly)?|panties|lingerie|underwear|urinat\w*|urine|pee(?:s|ing)?|piss\w*|upskirt)\b/,
+    /全裸|半裸|裸(?![足眼電馬])|ヌード(?!ル|カラー|ベージュ)|乳首|乳輪|下乳|横乳|巨乳|胸の谷間|性器|陰部|陰茎|膣|セックス|性交|(?<!\p{Script=Han})性的|(?<!ピ)エロ|エッチ|官能|自慰|オナニー|射精|精液|変態|下着|ランジェリー|パンティ|おしっこ|放尿|失禁|小便/u,
   ]
     .map((r) => r.source)
     .join("|"),
@@ -338,6 +343,21 @@ const SEXUAL_WORDS = new RegExp(
 
 /** ネガティブの使えないモデルに、一般向けだと伝える文 */
 const SAFE_RULE = "Safe for all ages: everyone is fully clothed and nothing is sexual.";
+
+/** 性的な言葉のある欄を「「…」の衣装(谷間、cleavage)」の形で並べる(どこを直せばよいか分かるように、全部を挙げる) */
+function sexualPlaces(a: Artwork, cat: ArtCatalog): string {
+  const people = a.boxes.flatMap((b): [string, string][] => {
+    const c = b.character?.id ? cat.characters[b.character.id] : undefined;
+    if (c) return characterFields(c.profile.name || "名前のないキャラクター", c.profile, c.appearance);
+    return b.character?.text ? [["文章の人物の説明", bothTexts(b.character.text)]] : [];
+  });
+  const all = new RegExp(SEXUAL_WORDS.source, "giu");
+  const found = [...people, ...workFields(a, cat)].flatMap(([label, text]) => {
+    const words = [...new Set(normalize(text).match(all) ?? [])];
+    return words.length ? [`${label}(${words.join("、")})`] : [];
+  });
+  return [...new Set(found)].join(" / ");
+}
 
 /**
  * 描く直前の確かめ。この作品を描けない理由(描けるなら null)。texts は、実際に渡す文(artworkPrompt の texts。エンハンサーの結果も含む)。
@@ -353,7 +373,8 @@ export function drawBlock(a: Artwork, cat: ArtCatalog, texts: string[]): string 
   }
   if (!block) return null;
   const word = texts.map((t) => normalize(t).replaceAll(SAFE_RULE, "").match(SEXUAL_WORDS)?.[0]).find(Boolean);
-  return word ? `説明に性的な言葉(${word})があるので描けません。この作品では NSFW を使えません:${block}` : null;
+  if (!word) return null;
+  return `NSFW は OFF ですが、説明に性的な言葉(${word})があるので描けません。直す欄:${sexualPlaces(a, cat) || "モデルに渡す英語の説明"}。この作品で NSFW を使えない理由:${block}`;
 }
 
 const trimDot = (t: string) => t.trim().replace(/[.。]+$/, "");
@@ -411,8 +432,9 @@ function textPerson(src: ArtBox["character"]): string {
 /**
  * 大人だと伝える文(18歳以上とはっきり分かる人物だけ。ほかは空)。
  * 身長だけを伝えると、背の低い大人が子供の顔と体つきで描かれ、「大人」だけを伝えると背の高い頭身になった。
- * そこで、顔と体つきは大人、背の低さは頭身と脚の長さで伝える。
- * 頭身は 3D の目安の値を使い、なければ身長から決める。6 頭身より低くすると子供に見えるので、そこで止める
+ * そこで、顔と体つきは大人、背の低さは頭身で伝える。「頭がやや大きく脚が短い」と書くと、目や髪の説明が細かい人物の頭が
+ * 何倍にも大きく描かれたので、頭は小さいと伝える。
+ * 頭身は 3D の目安の値を使い、なければ身長から決める。6.5 頭身より低くすると子供に見えるので、そこで止める
  */
 export function adultText(p: Character["profile"], figure: Character["figure"], notHuman: boolean, style: string, height?: Appearance["height"], body?: Appearance["body"]): string {
   if (notHuman || !isAdultAge(p.age) || /chibi/i.test(style)) return "";
@@ -420,16 +442,16 @@ export function adultText(p: Character["profile"], figure: Character["figure"], 
   // 日本人の成人の平均との差。性別が分からなければ女性の平均で見る(背を低く描きすぎないように)
   const male = /男|\bmale|\bman\b/i.test(p.gender) && !/女|female|woman/i.test(p.gender);
   const diff = cm === undefined ? 0 : cm - (male ? 171 : 158);
-  const byHeight = diff >= -3 ? 7 : diff >= -7 ? 6.5 : 6;
+  const byHeight = diff >= -3 ? 7 : 6.5;
   const stature = diff <= -4 ? "Short " : diff >= 10 ? "Tall " : diff >= 4 ? "Slightly tall " : "";
   // 脚が長い、腰が高いと書いてある人物に、脚が短いとは伝えない
   const longLegs = /\blong(?:,? [\w-]+){0,2} legs|long-legged|short torso|(?:脚|足)[^、。]{0,6}長|腰[^、。]{0,6}高|胴[^、。]{0,6}短/i.test(bothTexts(body));
-  const heads = Math.max(longLegs ? 7 : 6, figure?.heads ?? byHeight);
+  const heads = Math.max(longLegs ? 7 : 6.5, figure?.heads ?? byHeight);
   const age = promptAge(p.age);
   const who = personWord({ profile: p, sheet: { notHuman } } as Character).replace(/^a /, "");
   const face = age < 30 ? "a young adult face with a defined jawline" : "a mature adult face with a defined jawline";
   return heads < 7
-    ? `${stature}${who} with ${face}, a compact adult figure about ${heads} heads tall, a slightly large head and short legs, adult shoulders and waistline`
+    ? `${stature}${who} with ${face}, a ${male ? "compact" : "petite"} adult figure with natural adult proportions, about ${heads} heads tall, a small head, adult shoulders and waistline`
     : `${stature}${who} with ${face} and adult body proportions, about ${heads} heads tall`;
 }
 
