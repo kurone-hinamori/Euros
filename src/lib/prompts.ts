@@ -14,6 +14,7 @@ const SIZE_RULES = `体の大きさは、日本人の成人の平均を基準に
 - 身長の印象は、平均との差で決める。差が 3cm 以内なら平均的、4〜9cm なら少し高い/少し低い、10cm 以上なら高い/低い。例:女性の 165cm は「平均より少し高い」、148cm は「低い」。
 - 胸の大きさは、説明にあるときだけ body に書く。画像のモデルは大きめに描くので、英語は日本語の印象より控えめな言葉にする:小さい・控えめ → "small, nearly flat chest"、普通・そこそこ → "modest small bust"、大きめ → "medium bust"、大きい → "full bust"、とても大きい → "large bust"。
 - 脚の長さ・胴の長さ・腰とへその高さは、説明にあれば、見て分かる比率で必ず body に書く。例:腰が高い・脚が長い → "very long legs making up well over half of the total height, short compact torso, high hips and high navel"、胴が長い → "long torso, shorter legs, low hips and low navel"。「○○人のような体型」とあれば、人種の名前ではなく、説明にある比率と肉付きの言葉に直す。
+- 肩の形と幅は、説明にあれば必ず body に書く。例:なで肩・肩幅が狭い → "narrow sloping shoulders, slender neck"、肩幅が広い → "broad shoulders"。
 - 体の太さも同じ基準で、普通は "slim average build"、がっしり・ぽっちゃりは説明にあるときだけ書く。`;
 
 /** 英語の書き方。画像生成のモデルがそのまま読める、具体的な語にする */

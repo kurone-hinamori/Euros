@@ -419,6 +419,24 @@ function sheetPrompt1(input: SheetInput, engine: EngineDef): string {
   return JSON.stringify({ summary: { caption: summary }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
 }
 
+/** 肩が狭いと書いてある体型か */
+export const isNarrowShouldered = (body: Appearance["body"]): boolean =>
+  /\b(?:narrow|slim|slender|sloping|sloped|delicate)(?:,? (?!and\b|waist|hips)[\w-]+)? shoulders\b|\bshoulders?(?: width)? (?:is |are |with )?(?:a )?narrow/i.test(body.en) ||
+  /なで肩|撫で肩|肩幅[^、。\n]{0,3}(?:狭|細|せま)|(?:狭|細|せま)い肩|(?:華奢|きゃしゃ)な肩/.test(body.ja);
+
+/** 肩の狭さを伝える英語。「narrow」だけでは伝わりにくいので、頭と比べて書く */
+const NARROW_SHOULDERS = "narrow sloping shoulders only slightly wider than the head, slender neck, thin upper arms";
+/** 肩の狭い人物の枠の、高さに対する幅(画素の比)。立ち姿は 0.2 まで狭めると、横向きが2人に増えた */
+const NARROW_FACE = 0.75;
+const NARROW_VIEW = 0.27;
+
+/** 枠の中心をそのままに、幅を高さの ratio 倍(画素の比)まで狭める */
+function narrowBox([y0, x0, y1, x1]: Box1000, ratio: number): Box1000 {
+  const w = Math.min(x1 - x0, ((y1 - y0) * ratio * SHEET_SIZE[1]) / SHEET_SIZE[0]);
+  const cx = (x0 + x1) / 2;
+  return [y0, Math.round(cx - w / 2), y1, Math.round(cx + w / 2)];
+}
+
 /** 構成 2 の備考に描く細部(en のあるものだけ) */
 const usedDetails = (sheet: SheetOptions): SheetDetail[] => (sheet.details ?? []).filter((d) => d.en.trim()).slice(0, MAX_DETAILS);
 
@@ -550,13 +568,16 @@ function sheetPrompt2(input: SheetInput, engine: EngineDef): string {
   const figure = input.adult?.match(/a (?:petite|compact) adult figure[^,]*, about [\d.]+ heads tall, a small head/)?.[0];
   const standing = figure ? `the character, ${figure}` : "the character";
   // 大人の体型は、立ち姿の枠ごとにも書く(全体の文だけでは、脚の長さや腰の高さがモデルの標準に寄った)
-  const build = input.adult && trimDot(a.body.en) ? ` Body proportions of this figure: ${trimDot(a.body.en)}.` : "";
+  // 肩幅は言葉ではほとんど変わらず、枠の幅いっぱいに描かれた。肩の狭い人物は、枠も狭める
+  const narrow = !sheet.notHuman && isNarrowShouldered(a.body);
+  const shoulders = narrow ? ` Build: ${NARROW_SHOULDERS}.` : "";
+  const build = `${input.adult && trimDot(a.body.en) ? ` Body proportions of this figure: ${trimDot(a.body.en)}.` : ""}${shoulders}`;
   const text = (input.text ?? []).filter((l) => l.trim());
   const items = [
-    item(boxes.face, "Large head-and-shoulders portrait of the character with a neutral expression, facing the viewer."),
+    item(narrow ? narrowBox(boxes.face, NARROW_FACE) : boxes.face, `Large head-and-shoulders portrait of the character with a neutral expression, facing the viewer.${shoulders}`),
     // 文字の枠。「」で囲むと、かぎかっこまで描かれた
     ...(text.length ? [item(boxes.text, `Black Japanese text on white, left-aligned, one item per line, exactly: ${text.join(" / ")}`, "text")] : []),
-    ...L2.views.map((v, i) => item(boxes.views[i], `One single figure of ${standing}, ${v.en}.${build}`)),
+    ...L2.views.map((v, i) => item(narrow ? narrowBox(boxes.views[i], NARROW_VIEW) : boxes.views[i], `One single figure of ${standing}, ${v.en}.${build}`)),
     ...boxes.exp.map((box, i) => item(box, `One single head-and-shoulders close-up of the same character with this expression only: ${exps[i]}.`)),
     ...boxes.detail.map((box, i) => item(box, `${trimDot(details[i].en)}, with the short Japanese caption ${details[i].ja.trim()} written below it.`, "object")),
   ];
