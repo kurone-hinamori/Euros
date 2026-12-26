@@ -269,8 +269,8 @@ fn proxy_allowed(service: Service, method: &Method, url: &reqwest::Url) -> bool 
         Service::Ollama => (method == Method::GET && url.path() == "/api/tags") || (method == Method::POST && url.path() == "/api/chat"),
         Service::Comfy => {
             method == Method::GET
-                && (url.path() == "/system_stats"
-                    || url.path().strip_prefix("/object_info/").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')))
+                && (url.path() == "/api/system_stats"
+                    || url.path().strip_prefix("/api/object_info/").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')))
         }
     }
 }
@@ -392,12 +392,12 @@ mod tests {
         assert!(ok(Service::Ollama, Method::POST, "/api/chat"));
         assert!(!ok(Service::Ollama, Method::DELETE, "/api/delete"));
         assert!(!ok(Service::Ollama, Method::POST, "/api/pull"));
-        assert!(ok(Service::Comfy, Method::GET, "/system_stats"));
-        assert!(ok(Service::Comfy, Method::GET, "/object_info/UNETLoader"));
-        assert!(!ok(Service::Comfy, Method::GET, "/object_info/"));
-        assert!(!ok(Service::Comfy, Method::POST, "/prompt"));
-        assert!(!ok(Service::Comfy, Method::POST, "/free"));
-        assert!(!ok(Service::Comfy, Method::GET, "/view?filename=a.png"));
+        assert!(ok(Service::Comfy, Method::GET, "/api/system_stats"));
+        assert!(ok(Service::Comfy, Method::GET, "/api/object_info/UNETLoader"));
+        assert!(!ok(Service::Comfy, Method::GET, "/api/object_info/"));
+        assert!(!ok(Service::Comfy, Method::POST, "/api/prompt"));
+        assert!(!ok(Service::Comfy, Method::POST, "/api/free"));
+        assert!(!ok(Service::Comfy, Method::GET, "/api/view?filename=a.png"));
         assert!(!ok(Service::Ollama, Method::GET, "/api/tags?x=1"));
     }
 

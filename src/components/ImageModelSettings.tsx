@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ImageEngine, Settings } from "../types";
-import { type ComfyModels, type FileKind, autoFile, comfyFileLists, detectComfy, ENGINES, engineOf, FILE_KINDS, FILE_LABEL } from "../lib/comfy";
+import { type ComfyModels, type FileKind, autoFile, ComfyMaintenance, comfyFileLists, connectError, detectComfy, ENGINES, engineOf, FILE_KINDS, FILE_LABEL } from "../lib/comfy";
+import { useAutoRetry } from "../lib/useAutoRetry";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -12,13 +13,16 @@ export function ImageModelSettings({ settings, onChange }: { settings: Settings;
   const [detected, setDetected] = useState<{ ok: true; models: ComfyModels } | { ok: false; text: string } | null>(null);
   const [error, setError] = useState("");
 
+  const retry = useAutoRetry();
   const load = async () => {
+    retry.cancel();
     setError("");
     try {
       setLists(await comfyFileLists(settings));
-    } catch {
+    } catch (e) {
       setLists(null);
-      setError(`ComfyUI に接続できません(${settings.comfyUrl})。起動してから「ファイルの一覧を更新」を押してください。`);
+      retry.after(e, () => void load());
+      setError(e instanceof ComfyMaintenance ? connectError(e) : `ComfyUI に接続できません(${settings.comfyUrl})。起動してから「ファイルの一覧を更新」を押してください。`);
     }
   };
 

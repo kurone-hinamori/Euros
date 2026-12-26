@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SamplingMode, SamplingParams, Settings } from "../types";
 import { comfySamplerLists, engineOf, SAMPLING_LIMITS, SAMPLING_MODE_LABEL, samplingModes, validCfg, validSteps } from "../lib/comfy";
+import { useAutoRetry } from "../lib/useAutoRetry";
 import { parseNumber } from "../lib/figure";
 
 /** 選べる名前の一覧に、既定値といまの値がなければ足す(ComfyUI に接続できないときも選べるように) */
@@ -12,13 +13,21 @@ export function SamplingSettings({ settings, onChange }: { settings: Settings; o
   const own = settings.sampling?.[def.id] ?? {};
   const [lists, setLists] = useState<{ samplers: string[]; schedulers: string[] }>({ samplers: [], schedulers: [] });
 
+  const retry = useAutoRetry();
   useEffect(() => {
     let alive = true;
-    comfySamplerLists(settings)
-      .then((l) => alive && setLists(l))
-      .catch(() => alive && setLists({ samplers: [], schedulers: [] }));
+    const load = () =>
+      comfySamplerLists(settings)
+        .then((l) => alive && setLists(l))
+        .catch((e) => {
+          if (!alive) return;
+          setLists({ samplers: [], schedulers: [] });
+          retry.after(e, () => void load());
+        });
+    void load();
     return () => {
       alive = false;
+      retry.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.comfyUrl]);

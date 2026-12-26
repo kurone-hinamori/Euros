@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Settings } from "../types";
-import { comfyStats } from "../lib/comfy";
+import { comfyStats, connectError } from "../lib/comfy";
 import { ImageModelSettings } from "./ImageModelSettings";
 import { ComfyTest } from "./ComfyTest";
 import { SamplingSettings } from "./SamplingSettings";
 import { listModels } from "../lib/ollama";
 import { libraryInfo, openLibrary, saveSettings } from "../lib/storage";
+import { useAutoRetry } from "../lib/useAutoRetry";
 import { installUpdate } from "../lib/updater";
 import { appVersion as getVersion, isWeb } from "../lib/platform";
 import { WebSettings } from "./WebSettings";
@@ -34,14 +35,17 @@ export function SettingsView({ settings, onChange, webStatus }: { settings: Sett
   const [updateMsg, setUpdateMsg] = useState("");
   const [updating, setUpdating] = useState(false);
 
+  const retry = useAutoRetry();
   const checkComfy = async () => {
+    retry.cancel();
     setComfy({ ok: true, text: "確認中…" });
     try {
       const st = await comfyStats(settings);
       const gpu = st.devices[0];
       setComfy({ ok: true, text: `接続できました(ComfyUI ${st.version}${gpu ? ` · ${gpu.name.replace(/^cuda:\d+\s*/, "")}` : ""})` });
     } catch (e) {
-      setComfy({ ok: false, text: `接続できません。ComfyUI が起動しているか確認してください。(${message(e)})` });
+      setComfy({ ok: false, text: connectError(e) });
+      retry.after(e, () => void checkComfy());
     }
   };
 

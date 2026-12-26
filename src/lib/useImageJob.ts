@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArtImage, Settings } from "../types";
-import { type ComfyModels, type GenerateResult, type ImageRequest, detectComfy } from "./comfy";
+import { type ComfyModels, type GenerateResult, type ImageRequest, detectComfy, progressText } from "./comfy";
 import { type JobEvent, type JobSpec, localRunner } from "./jobs";
 import { isWeb } from "./platform";
 import { remoteRunner } from "../web/link";
@@ -51,14 +51,12 @@ export function useImageJob(settings: Settings) {
     ): Promise<number> => {
       cancelRef.current?.();
       let made = 0;
-      let cancelled = false;
-      cancelRef.current = () => {
-        cancelled = true;
-      };
+      const ctrl = new AbortController();
+      cancelRef.current = () => ctrl.abort();
       try {
         setState({ kind: "running", text: "ComfyUI のモデルを確認しています" });
-        const models = await detectComfy(settings);
-        if (cancelled) throw new DOMException("中断しました", "AbortError");
+        const models = await detectComfy(settings, { signal: ctrl.signal, onProgress: (p) => !ctrl.signal.aborted && setState({ kind: "running", text: progressText(p) }) });
+        if (ctrl.signal.aborted) throw new DOMException("中断しました", "AbortError");
         const spec: JobSpec = { models, ...prepare(models) };
         if (!spec.items.length && !spec.enhance && !spec.artwork) {
           setState({ kind: "idle" });
@@ -102,7 +100,7 @@ export function useImageJob(settings: Settings) {
           if (!ended) cancelRef.current = cancel;
         });
       } catch (e) {
-        if (cancelled || (e instanceof DOMException && e.name === "AbortError")) setState({ kind: "cancelled", made });
+        if (ctrl.signal.aborted || (e instanceof DOMException && e.name === "AbortError")) setState({ kind: "cancelled", made });
         else setState({ kind: "error", message: e instanceof Error ? e.message : String(e), made });
         return made;
       }
