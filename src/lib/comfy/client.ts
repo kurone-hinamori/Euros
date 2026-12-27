@@ -165,6 +165,12 @@ export async function comfySamplerLists(s: Url): Promise<{ samplers: string[]; s
 export const autoFile = (engine: ImageEngine, kind: FileKind, list: string[]) =>
   engineOf(engine).files[kind].prefixes.map((p) => list.find((m) => m.startsWith(p))).find(Boolean);
 
+/**
+ * 拡大に使うモデル。Real-ESRGAN のアニメ用(BSD-3-Clause)だけを使い、なければ通常の拡大にする。
+ * 4x-AnimeSharp などは、線は同じくらいはっきりするが、商用に使えず、白い背景に色が付いた
+ */
+export const autoUpscale = (list: string[]) => list.find((m) => /real-?esrgan.*anime/i.test(m));
+
 /** 設定で選んだモデルに必要なファイルを探す。足りないときは、足りないファイルを示すエラーにする。wait を渡すと、メンテナンスが終わるまで待つ */
 export async function detectComfy(s: Conn, wait?: Waiting): Promise<ComfyModels> {
   if (wait) return whenReady(s, wait, () => detectComfy(s));
@@ -183,7 +189,7 @@ export async function detectComfy(s: Conn, wait?: Waiting): Promise<ComfyModels>
     unet: pick("unet")!,
     clip: pick("clip")!,
     vae: pick("vae")!,
-    upscale: upscales.find((m) => /anime/i.test(m)) ?? upscales[0],
+    upscale: autoUpscale(upscales),
     lora: def.findLora?.(loras),
   };
 }
@@ -204,8 +210,8 @@ export function comfyWorkflow(m: ComfyModels, r: UploadedRequest, sampling?: Set
   const [w, h] = [r.width, r.height];
   if (size[0] !== w || size[1] !== h) {
     const up = size[0] < w || size[1] < h;
-    // 拡大のモデル(多くは4倍)は時間がかかるので、2倍以上に拡大するときだけ使う
-    const useModel = up && !!m.upscale && Math.max(w / size[0], h / size[1]) >= 2;
+    // 少しの拡大でも、lanczos では線と文字がぼやけた。モデルで4倍にしてから、仕上がりの大きさに縮める(1枚あたり数秒長くなる)
+    const useModel = up && !!m.upscale;
     if (useModel) {
       g.upscaler = { class_type: "UpscaleModelLoader", inputs: { model_name: m.upscale! } };
       g.upscaled = { class_type: "ImageUpscaleWithModel", inputs: { upscale_model: ["upscaler", 0], image } };
