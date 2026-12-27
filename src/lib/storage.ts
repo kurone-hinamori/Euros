@@ -52,7 +52,7 @@ export const saveBackground = (background: Background) => invoke<void>("save_bac
 /** ライブラリの .trash に移す */
 export const deleteBackground = (id: string) => invoke<void>("delete_background", { id });
 
-/** Notos の物語の一覧(新しい順)。Notos を使っていなければ空 */
+/** Notos のカクヨム連載の一覧(新しい順)。Notos を使っていなければ空 */
 export const listStories = () => invoke<NotosStory[]>("list_stories");
 export const listArtworks = () => invoke<Artwork[]>("list_artworks");
 export const saveArtwork = (artwork: Artwork) => invoke<void>("save_artwork", { artwork });

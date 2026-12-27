@@ -304,7 +304,7 @@ fn list_artworks(app: AppHandle) -> Result<Vec<Value>, String> {
     list_entries_in(&library_dir(&app)?, "artworks", "artwork.json")
 }
 
-/// Notos の物語の一覧(id・題名・著者名・更新日時だけ。新しい順)。Notos のデータは読むだけで、変えない
+/// Notos のカクヨム連載の一覧(長編と短編集は、もう作っていないので出さない。id・題名・著者名・更新日時だけ。新しい順)。Notos のデータは読むだけで、変えない
 #[tauri::command]
 fn list_stories(app: AppHandle) -> Result<Vec<Value>, String> {
     Ok(stories_in(&app.path().data_dir().map_err(err)?.join("io.github.kurone-hinamori.notos")))
@@ -327,6 +327,7 @@ fn stories_in(notos: &Path) -> Vec<Value> {
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
         // 読めないファイルは飛ばす
         .filter_map(|p| serde_json::from_str::<Value>(&fs::read_to_string(p).ok()?).ok())
+        .filter(|v| v.get("format").and_then(Value::as_str) == Some("kakuyomu"))
         .filter_map(|v| {
             let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
             let id = v.get("id").and_then(Value::as_str).filter(|s| !s.is_empty())?;
@@ -826,10 +827,13 @@ mod tests {
         let notos = temp("notos");
         let dir = notos.join("stories");
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("a.json"), json!({ "id": "a", "title": "古い話", "author": "作者", "updatedAt": "2026-01-01", "episodes": [1] }).to_string()).unwrap();
-        fs::write(dir.join("b.json"), json!({ "id": "b", "title": "新しい話", "updatedAt": "2026-02-01" }).to_string()).unwrap();
+        fs::write(dir.join("a.json"), json!({ "id": "a", "format": "kakuyomu", "title": "古い話", "author": "作者", "updatedAt": "2026-01-01", "episodes": [1] }).to_string()).unwrap();
+        fs::write(dir.join("b.json"), json!({ "id": "b", "format": "kakuyomu", "title": "新しい話", "updatedAt": "2026-02-01" }).to_string()).unwrap();
+        // カクヨム連載ではないもの(長編・短編集)は出さない
+        fs::write(dir.join("long.json"), json!({ "id": "long", "title": "長編" }).to_string()).unwrap();
+        fs::write(dir.join("short.json"), json!({ "id": "short", "kind": "anthology", "title": "短編集" }).to_string()).unwrap();
         fs::write(dir.join("broken.json"), "{").unwrap();
-        fs::write(dir.join("noid.json"), "{}").unwrap();
+        fs::write(dir.join("noid.json"), r#"{"format":"kakuyomu"}"#).unwrap();
         fs::write(dir.join("a.txt"), "x").unwrap();
         assert_eq!(
             stories_in(&notos),

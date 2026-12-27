@@ -449,6 +449,6 @@ ArtImage:
 - `purpose` があり、`images[].commercial.ok` が `true` の画像だけを使ってください。用途はあとから変えられるので、大きさは画像ごとの `width` / `height` を見てください。
 - 題名や著者名が物語と合っているかは、`boxes` ではなく `images[].texts` で確かめてください。`boxes` は、描いたあとに変えられます。題名を行に分けるための改行が入ることがあるので、空白と改行を除いて比べてください。
 - `texts` は、描くように頼んだ文字です。絵の中の文字は間違うことがあるので、人の目で確かめる必要があります。
-- Euros は、Notos の `%APPDATA%\io.github.kurone-hinamori.notos\stories\<id>.json` から `id`・`title`・`author`・`updatedAt` だけを読みます。物語の `author` が空なら、Notos の設定(`stories` の1つ上の `settings.json`) の `author` を使います。どちらも書き換えません。
+- Euros は、Notos の `%APPDATA%\io.github.kurone-hinamori.notos\stories\<id>.json` から `id`・`title`・`author`・`updatedAt` だけを読みます。一覧に出すのは、カクヨム連載(`format` が `kakuyomu`)だけです。物語の `author` が空なら、Notos の設定(`stories` の1つ上の `settings.json`) の `author` を使います。どちらも書き換えません。
 
 キャラクターは、描くときの `appearance`(英語)を枠の説明に入れて描きます(装備品は入れません)。作品にはキャラクターや衣装の id だけが残るので、あとでキャラクターを直すと、次に描く絵から変わります。

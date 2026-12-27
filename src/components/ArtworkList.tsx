@@ -438,7 +438,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
         {storyError && <p className="error">{storyError}</p>}
         {art.purpose && stories && !storyError && (
           <p className="muted small-text" style={{ marginTop: -4 }}>
-            {!stories.length ? "Notos の物語が見つかりません。" : art.notos && !story ? "この物語は、Notos に見つかりません(削除された可能性があります)。" : ""}
+            {!stories.length ? "Notos のカクヨム連載が見つかりません。" : art.notos && !story ? "この物語は、Notos のカクヨム連載に見つかりません(削除された可能性があります)。" : ""}
             「販売に使えます」の印が付いた画像だけを、Notos で本に使えます。
           </p>
         )}
