@@ -74,7 +74,7 @@ export function ImageModelSettings({ settings, onChange }: { settings: Settings;
             <span>{FILE_LABEL[k]}</span>
             <select value={own[k] ?? ""} onChange={(e) => setFile(k, e.target.value)}>
               <option value="">自動{lists ? `(${auto ?? "見つかりません"})` : ""}</option>
-              {own[k] && !list.includes(own[k]!) && <option value={own[k]}>{own[k]}(ComfyUI にありません)</option>}
+              {own[k] && !list.includes(own[k]!) && <option value={own[k]}>{own[k]}{lists ? "(ComfyUI にありません)" : ""}</option>}
               {list.map((m) => (
                 <option key={m} value={m}>
                   {m}
