@@ -222,7 +222,7 @@ export function comfyWorkflow(m: ComfyModels, r: UploadedRequest, sampling?: Set
     image = ["scale", 0];
   }
   // 描き直したときは、範囲の外を元の画像のまま残す
-  if (r.redraw) image = redrawComposite(g, image, w, h, r.redraw.boxes);
+  if (r.redraw) image = redrawComposite(g, image, w, h, r.redraw.boxes, r.redraw.sharp);
   // ComfyUI の output フォルダーを増やさないよう、一時ファイルとして受け取る
   g[SAVE_NODE] = { class_type: "PreviewImage", inputs: { images: image } };
   return g;
@@ -336,7 +336,7 @@ export async function generateImage(
     if (req.references?.length || req.redraw) onProgress({ phase: "upload" });
     const references: string[] = [];
     for (const ref of req.references ?? []) references.push(await uploadImage(s, ref.name, ref.bytes));
-    const redraw = req.redraw && { name: await uploadImage(s, req.redraw.name, req.redraw.bytes), boxes: req.redraw.boxes };
+    const redraw = req.redraw && { name: await uploadImage(s, req.redraw.name, req.redraw.bytes), boxes: req.redraw.boxes, sharp: req.redraw.sharp };
     const workflow = comfyWorkflow(models, { ...req, references, redraw }, s.sampling);
     return { workflow, id: await sendWorkflow(s, workflow, wait) };
   });

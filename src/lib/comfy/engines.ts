@@ -41,13 +41,13 @@ export interface ImageRequest {
   negative?: string;
   references?: ComfyImage[];
   /** 描き直す元の画像と範囲。範囲の外は元の画像のまま残す */
-  redraw?: ComfyImage & { boxes: Box1000[] };
+  redraw?: ComfyImage & { boxes: Box1000[]; sharp?: boolean };
 }
 
 /** ComfyUI に送る直前の内容(画像はアップロード済みで、名前だけを持つ) */
 export type UploadedRequest = Omit<ImageRequest, "references" | "redraw"> & {
   references: string[];
-  redraw?: { name: string; boxes: Box1000[] };
+  redraw?: { name: string; boxes: Box1000[]; sharp?: boolean };
 };
 
 export const DEFAULT_NEGATIVE = "nsfw, worst quality, low quality, bad anatomy, extra fingers, watermark, signature, jpeg artifact";

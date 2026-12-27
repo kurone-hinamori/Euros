@@ -29,9 +29,13 @@ export function redrawLatent(g: Graph, image: string, w: number, h: number, boxe
   return ["redrawNoise", 0];
 }
 
-/** 描き直した画像を、仕上がりの大きさの元の画像に、範囲だけ(境目はぼかして)重ねる */
-export function redrawComposite(g: Graph, image: Link, w: number, h: number, boxes: Box1000[]): Link {
+/** 描き直した画像を、仕上がりの大きさの元の画像に、範囲だけ(境目はぼかして。sharp ならぼかさずに)重ねる */
+export function redrawComposite(g: Graph, image: Link, w: number, h: number, boxes: Box1000[], sharp = false): Link {
   g.redrawFinal = { class_type: "ImageScale", inputs: { image: ["redrawSrc", 0], upscale_method: "lanczos", width: w, height: h, crop: "center" } };
+  if (sharp) {
+    g.redrawComp = { class_type: "ImageCompositeMasked", inputs: { destination: ["redrawFinal", 0], source: image, x: 0, y: 0, resize_source: false, mask: [maskNodes(g, "finalMask", w, h, boxes), 0] } };
+    return ["redrawComp", 0];
+  }
   g.redrawMaskImage = { class_type: "MaskToImage", inputs: { mask: [maskNodes(g, "finalMask", w, h, boxes), 0] } };
   const radius = Math.max(4, Math.min(31, Math.round(Math.min(w, h) / 120)));
   g.redrawBlur = { class_type: "ImageBlur", inputs: { image: ["redrawMaskImage", 0], blur_radius: radius, sigma: radius / 2 } };

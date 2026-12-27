@@ -8,7 +8,8 @@ import { type EditStep, liveSummaries, supersededRefs, usableSavedRefs } from ".
 import { type EquipMode, equip, equipSummaryEn, equipmentReference } from "../lib/equipment";
 import { applyInstruction, translateFields, translateSheetItems } from "../lib/prompts";
 import { adultText, bodyWearOk } from "../lib/artwork";
-import { detailChanges, expressionChanges, profileLines, sheetNegative, sheetPrompt, sheetRegions, textChanges } from "../lib/sheet";
+import { canFrame, detailChanges, expressionChanges, profileLines, sheetNegative, sheetPrompt, sheetRegions, textChanges } from "../lib/sheet";
+import { sheetFrameRequest } from "../lib/sheetFrame";
 import { figureText, normalizeFigure } from "../lib/figure";
 import { loadCharacter, loadFile, saveCharacter } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
@@ -301,6 +302,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       return;
     }
     const [width, height] = [base.width, base.height];
+    const frame = await sheetFrameRequest(sh, text).catch(() => undefined);
     const changesEn = [
       ...liveSummaries(applied),
       // 指示ではなく直接直した項目も伝える
@@ -330,7 +332,8 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       // いまのシートを元にする描き方は、そのシートの構成のまま。描き直すときは、いまの構成にする
       const layout: SheetLayout = used === "reference" || used === "redraw" ? baseLayout : SHEET_LAYOUT;
       const adult = layout === 2 ? adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height, a.body) : "";
-      const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: extra, layout, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh), base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
+      const useFrame = !!frame && !withBase && used !== "redraw" && canFrame(def, { references: extra, layout });
+      const prompt = sheetPrompt({ frame: useFrame, style, appearance: a, sheet: sh, references: extra, layout, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh), base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
       const negative = def.negative ? sheetNegative(sh, layout, adult) : "";
       const refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
       const baseImage = { name: `${ch.id}-${base.id}.png`, bytes: baseBytes };
@@ -341,7 +344,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         height,
         seed,
         references: [...(withBase ? [baseImage] : []), ...extra.map((x) => ({ name: x.name, bytes: x.bytes }))],
-        redraw: used === "redraw" ? { ...baseImage, boxes } : undefined,
+        redraw: used === "redraw" ? { ...baseImage, boxes } : useFrame ? frame : undefined,
         meta: { used, prompt, negative, seed, refIds, layout },
       };
     }, (r, i) => {

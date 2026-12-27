@@ -7,7 +7,8 @@ import { outfitReference, wearOutfit } from "../lib/outfits";
 import { equipmentReference, joinEquipment } from "../lib/equipment";
 import { structureCharacter, translateFields, translateSheetItems } from "../lib/prompts";
 import { adultText, bodyWearOk } from "../lib/artwork";
-import { DEFAULT_SHEET, SHEET_SIZE, STYLE_PRESETS, profileLines, sheetNegative, sheetPrompt } from "../lib/sheet";
+import { DEFAULT_SHEET, SHEET_SIZE, STYLE_PRESETS, canFrame, profileLines, sheetNegative, sheetPrompt } from "../lib/sheet";
+import { sheetFrameRequest } from "../lib/sheetFrame";
 import { figureText, normalizeFigure } from "../lib/figure";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { useLeaveGuard } from "../lib/leaveGuard";
@@ -202,6 +203,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     if (!sh) return;
     const text = profileLines(profile, normalizeFigure(figure), sh.notHuman);
     const [width, height] = SHEET_SIZE;
+    const frame = await sheetFrameRequest(sh, text).catch(() => undefined);
     // 1枚ずつ seed を変えて順に作り、できた順に候補に足す(最初の1枚を選んでおく)
     const start = candidates.length;
     await job.runMany(
@@ -210,7 +212,8 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
         const def = engineOf(models.engine);
         const used = def.canReference(models) ? refs : [];
         const adult = adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height, a.body);
-        const prompt = sheetPrompt({ style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh) }, def);
+        const useFrame = !!frame && canFrame(def, { references: used, layout: SHEET_LAYOUT });
+        const prompt = sheetPrompt({ frame: useFrame, style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh) }, def);
         const negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT, adult) : "";
         const seed = randomSeed();
         return {
@@ -220,6 +223,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
           height,
           seed,
           references: used.map((x) => ({ name: comfyName(x), bytes: x.bytes })),
+          redraw: useFrame ? frame : undefined,
           meta: { prompt, negative, seed, references: used.map((x) => x.id) },
         };
       },
