@@ -3,6 +3,7 @@ import { OUTFIT_SCHEMA_VERSION } from "../types";
 import type { PendingReference } from "./character";
 import { emptyAppearance } from "./character";
 import { loadFile, newId, saveFile, saveOutfit } from "./storage";
+import { markOfImage } from "./commercial";
 
 // 登録した衣装。ほかのキャラクターに着せるときは、外見の衣装・小物の説明を書き換える。
 // 見本の画像は、衣装の説明がないときだけ「衣装と小物だけ」の参照画像として足す。
@@ -31,10 +32,10 @@ export async function cropImage(bytes: Uint8Array, [y0, x0, y1, x1]: Box1000): P
 
 /** 見本の画像を入れ替える(null なら外す)。保存はしない */
 export async function setOutfitImage(o: Outfit, image: { bytes: Uint8Array; ext: string } | null): Promise<Outfit> {
-  if (!image) return { ...o, image: undefined };
+  if (!image) return { ...o, image: undefined, commercial: undefined };
   const file = `refs/${newId()}.${image.ext}`;
   await saveFile(o.id, file, image.bytes, "outfits");
-  return { ...o, image: file };
+  return { ...o, image: file, commercial: markOfImage(image.bytes) };
 }
 
 /** 衣装を新しく登録する */

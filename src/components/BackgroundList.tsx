@@ -10,6 +10,8 @@ import { deleteBackground, listBackgrounds, loadFile, saveBackground } from "../
 import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
+import { CommercialMark, CommercialToggle, useDrawSettings } from "./CommercialMark";
+import { markOfImage } from "../lib/commercial";
 import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
 import { ZoomImg } from "./SheetViewer";
 
@@ -138,7 +140,8 @@ function BackgroundEditor(props: {
   const [style, setStyle] = useState(STYLE_PRESETS[0].en);
   /** 元にした背景の画像を参照して描く */
   const [useBase, setUseBase] = useState(!!props.basedOn?.image);
-  const job = useImageJob(props.settings);
+  const drawSettings = useDrawSettings(props.settings);
+  const job = useImageJob(drawSettings);
   /** 最後に ComfyUI でしたこと(進み具合やエラーを、押したボタンの近くに出す) */
   const [jobKind, setJobKind] = useState<"enhance" | "generate">("generate");
   const [count, setCount] = useState(DEFAULT_COUNT);
@@ -324,6 +327,7 @@ function BackgroundEditor(props: {
           }}
         >
           {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "背景"} /> : <div className="noimage">画像をここにドロップ</div>}
+          {shownUrl && <CommercialMark mark={image ? markOfImage(image.bytes) : o?.commercial} />}
           <MadeStrip made={made} active={image?.bytes} original={{ url: savedUrl, active: image === undefined, onPick: () => setImage(undefined) }} onPick={(b, ext) => setImage(pngImage(b, ext))} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
@@ -363,6 +367,7 @@ function BackgroundEditor(props: {
               )}
               <CountSelect value={count} onChange={setCount} disabled={!!busy} />
             </div>
+            <CommercialToggle disabled={!!busy} />
             {jobKind === "generate" && <JobStatus state={job.state} small />}
           </div>
         </div>

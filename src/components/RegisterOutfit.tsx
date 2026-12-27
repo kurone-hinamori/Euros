@@ -1,3 +1,4 @@
+import { judgeRevision, rememberMark } from "../lib/commercial";
 import { useEffect, useMemo, useState } from "react";
 import type { Box1000, Character, Revision } from "../types";
 import { createOutfit, cropImage, outfitNameOf } from "../lib/outfits";
@@ -40,6 +41,8 @@ export function RegisterOutfit(props: { ch: Character; rev: Revision; onDone: (n
       .then((bytes) => cropImage(bytes, box))
       .then((out) => {
         if (!alive) return;
+        // シートの一部なので、シートの版と同じ判定にする
+        rememberMark(out, judgeRevision(rev, ch.revisions));
         made = URL.createObjectURL(new Blob([out as BlobPart], { type: "image/png" }));
         setPng(out);
         setUrl(made);

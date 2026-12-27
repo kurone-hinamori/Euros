@@ -2,9 +2,10 @@ import { httpFetch as fetch, isWeb } from "../platform";
 import type { ImageEngine, Settings } from "../../types";
 import { type ComfyModels, type FileKind, type ImageRequest, type UploadedRequest, engineOf, FILE_KINDS, resolveSampling } from "./engines";
 import { type Graph, type Link, redrawComposite } from "./graph";
+import { isApproved } from "../commercial";
 
 type Url = Pick<Settings, "comfyUrl">;
-type Conn = Pick<Settings, "comfyUrl" | "imageEngine" | "imageFiles">;
+type Conn = Pick<Settings, "comfyUrl" | "imageEngine" | "imageFiles" | "commercialOnly">;
 type Gen = Pick<Settings, "comfyUrl" | "sampling">;
 
 const base = (s: Url) => s.comfyUrl.replace(/\/+$/, "");
@@ -182,15 +183,17 @@ export async function detectComfy(s: Conn, wait?: Waiting): Promise<ComfyModels>
   ]);
   const own = s.imageFiles?.[def.id] ?? {};
   const pick = (k: FileKind) => (own[k] ? lists[k].find((m) => m === own[k]) : autoFile(def.id, k, lists[k]));
-  const missing = FILE_KINDS.flatMap((k) => (pick(k) ? [] : [own[k] ? `${own[k]}(設定で選んだファイル)` : def.files[k].need]));
+  const missing = FILE_KINDS.flatMap((k) => (pick(k) ? [] : [own[k] ? `${own[k]}(${s.commercialOnly ? "販売用に使うファイル" : "設定で選んだファイル"})` : def.files[k].need]));
   if (missing.length) throw new Error(`${def.label} のモデルが見つかりません:${missing.join("、")}`);
+  const upscale = autoUpscale(upscales);
   return {
     engine: def.id,
     unet: pick("unet")!,
     clip: pick("clip")!,
     vae: pick("vae")!,
-    upscale: autoUpscale(upscales),
-    lora: def.findLora?.(loras),
+    // 販売用では、ライセンスを確かめたファイルだけを使う(Edit LoRA は使わないので、画像も参照できない)
+    upscale: s.commercialOnly && !(upscale && isApproved(upscale)) ? undefined : upscale,
+    lora: s.commercialOnly ? undefined : def.findLora?.(loras),
   };
 }
 

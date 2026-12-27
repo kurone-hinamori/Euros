@@ -1,3 +1,5 @@
+import { markRevisions } from "../lib/commercial";
+import { CommercialMark } from "./CommercialMark";
 import { useEffect, useState } from "react";
 import { ask } from "../lib/platform";
 import type { Character, Revision, Settings } from "../types";
@@ -107,6 +109,17 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
     setCh(saved);
     try {
       await saveCharacter(saved);
+    } catch (e) {
+      setError(`保存できませんでした:${message(e)}`);
+    }
+  };
+
+  /** 記録してあるワークフローから、すべての版に販売の印を付ける(更新日時は変えない) */
+  const saveMarks = async () => {
+    const next = markRevisions(ch);
+    try {
+      await saveCharacter(next);
+      setCh(next);
     } catch (e) {
       setError(`保存できませんでした:${message(e)}`);
     }
@@ -367,6 +380,17 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
                   </td>
                 </tr>
                 <tr>
+                  <th>販売</th>
+                  <td>
+                    <CommercialMark mark={shown.commercial} />
+                    {shown.image && !shown.commercial && !!shown.workflow && (
+                      <button className="small" onClick={() => void saveMarks()}>
+                        このキャラクターのシートに印を付ける
+                      </button>
+                    )}
+                  </td>
+                </tr>
+                <tr>
                   <th>描き方</th>
                   <td>
                     {METHOD_LABEL[shown.method]} · seed {shown.seed} · {shown.width}×{shown.height}
@@ -406,6 +430,7 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
                     <div className="rev-title">
                       版 {numberOf(r)} · {KIND_LABEL[r.kind]}
                       {r.id === currentRev?.id && <span className="tag">採用中</span>}
+                      {r.commercial?.ok && <span className="tag">販売可</span>}
                     </div>
                     <div className="muted small-text">
                       {dateTime(r.createdAt)} · {engineOf(r.engine).label} · {METHOD_LABEL[r.method]}

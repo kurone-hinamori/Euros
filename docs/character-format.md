@@ -5,6 +5,7 @@ Euros が保存するキャラクターの形です。Notos など、ほかの�
 - 形を変えるときは `schemaVersion` を上げ、この文書も直します(型の定義は `src/types.ts`)。
 - 項目を足すだけなら `schemaVersion` は上げません。読む側は、知らない項目を無視してください。
 - 読む側は、`schemaVersion` が知っている版より大きいキャラクターを読まないか、読めた項目だけを使ってください。
+- キャラクターの `schemaVersion` の `2` は使いません。Euros 0.7.2 の開発中の版が、`1` と同じ中身のファイルに `2` と書いたことがあるためです。`2` は `1` と同じように読んでください(Euros は、次に保存するときに `1` に直します)。次に形を変えるときは `3` にします。
 
 ## 保存先(ライブラリ)
 
@@ -198,6 +199,48 @@ Boreas などが、3D の素体や形の目安を作るための数値です。E
 | `layout` | シートの構成。`2`(顔のアップ・プロフィールの文字・備考がある)。ないのは Euros 0.5 までの版で、`1` として扱います |
 | `sheetText` | `layout` が `2` の版で、シートに描かせたプロフィールの文字(1行ずつの配列) |
 | `image` | できた画像(`sheets/<id>.png`)。失敗した版にはない |
+| `commercial` | `image` を販売に使えるかの印。「販売に使えるかの印」の Commercial。Euros 0.8 から。ないこともある |
+
+## 販売に使えるかの印(commercial)
+
+Euros 0.8 から、作った画像ごとに、描くのに使ったモデルを調べて「販売に使えるか」を記録します。**読む側は、`commercial` があり、`commercial.ok` が `true` の画像だけを販売に使ってください。** 項目がない画像(前に作った画像など)は、使えないものとして扱います。
+
+| 項目 | 説明 |
+|---|---|
+| `ok` | 販売に使えるなら `true` |
+| `reasons` | 使えない理由(日本語の文の配列)。`ok` が `true` なら空 |
+| `models` | 描くのに使ったモデルのファイル名(拡散モデル・テキストエンコーダー・VAE・LoRA・拡大)。記録がないときは空 |
+| `rule` | 判定の決まりの版(いまは `1`)。確かめたモデルの一覧や条件を変えたら上げる |
+| `checkedAt` | 判定した日時 |
+
+置き場所と、印が表す画像:
+
+| ファイル | 項目 | 表す画像 |
+|---|---|---|
+| `character.json` | `revisions[].commercial` | その版の `image` |
+| `outfit.json` / `equipment.json` / `background.json` | `commercial` | `image` |
+| `artwork.json` | `images[].commercial` | その画像の `file` |
+
+次をすべて満たすときだけ `true` にします(`rule` が `1` のとき)。
+
+- 使ったモデルのファイル名が、すべて次のどれかである:`moss_image_sft_int8_convrot.safetensors`・`qwen3.5_9b_w4a8_gptq.safetensors`・`flux2-vae_small.safetensors`(Comfy-Org/MOSS-Image の配布物、Apache-2.0)・`RealESRGAN_x4plus_anime_6B.safetensors`(BSD-3-Clause)。LoRA は、どれも認めない
+- 参照画像を使っていない
+- 前の版の画像を元に描いた版(`method` が `reference` か `redraw`)では、元の版も条件を満たす。`fresh` と `same_seed` は前の版の画像を使わないので、たどらない
+- 衣装・装備品・背景の画像は、Euros で作ったものか、条件を満たすシートから切り出したものである(ファイルから読み込んだ画像は使えない)
+
+作品は、キャラクター・衣装・背景の説明(文章)だけを使って描き、登録した画像は使いません。そのため、登録した画像の印とは関係なく判定します。
+
+判定は、使ったモデルのライセンスだけを見た目安です。法律の専門家の確認ではありません。ファイルの中身ではなく名前で見分けます。絵がほかの作品に似ていないか、販売する所の決まりに合うかは見ていません。ほかの人から受け取った `.euros` の印も、そのまま残ります。
+
+```json
+"commercial": {
+  "ok": false,
+  "reasons": ["販売に使えると確かめていないモデルを使っています:mossImage_sft_int8_turbo.safetensors"],
+  "models": ["mossImage_sft_int8_turbo.safetensors", "qwen3.5_9b_w4a8_gptq.safetensors", "flux2-vae_small.safetensors"],
+  "rule": 1,
+  "checkedAt": "2026-12-27T03:59:16.839Z"
+}
+```
 
 ## 例
 
@@ -242,6 +285,7 @@ Euros 0.2 から、衣装を登録して、ほかのキャラクターに着せ�
 | `outfit` | 服装。Appearance の `outfit` と同じ `{ ja, en }` |
 | `accessories` | 小物。Appearance の `accessories` と同じ `{ ja, en }`。服装だけの衣装では空の文字列 |
 | `image` | 見本の画像(`refs/<id>.png` など)。ないこともある |
+| `commercial` | `image` を販売に使えるかの印(「販売に使えるかの印」)。Euros 0.8 から。ないこともある |
 | `source` | キャラクターから登録したときの `{ characterId, revisionId }`。ないこともある |
 
 着せたキャラクターには、衣装の id は残りません。キャラクターの `appearance` の `outfit`・`accessories` が書き換わります。衣装の説明がないときだけ、見本の画像をキャラクターの `refs/` に写して、`use` が `"outfit"`、`label` が `衣装:<名前>` の参照画像にします(Euros 0.7.5 までは、説明があっても足していました)。衣装をあとで直したり消したりしても、着せたキャラクターは変わりません。
@@ -275,6 +319,7 @@ Euros 0.3 から、武器・盾・杖など手に持つ物を登録して、キ�
 | `category` | `weapon`(武器)/ `shield`(盾)/ `other`(そのほか) |
 | `description` | 見た目の説明。Appearance の `equipment` と同じ `{ ja, en }`(持ち方は書かない) |
 | `image` | 見本の画像(`refs/<id>.png` など)。ないこともある |
+| `commercial` | `image` を販売に使えるかの印(「販売に使えるかの印」)。Euros 0.8 から。ないこともある |
 | `source` | キャラクターのシートから登録したときの、元のキャラクターと版(`{ characterId, revisionId }`)。ないこともある |
 | `form` | 3D の目安の型(下の表)。Euros 0.4 から。ないこともある |
 | `size` | 寸法(cm、10000 まで)。`form` ごとに使う項目が決まっている(下の表)。値のない項目は省く。`form` がないときは `size` もない |
@@ -327,6 +372,7 @@ Euros 0.6 から、人のいない場所の絵(教室・森・酒場など)を�
 | `timeOfDay` | `any`(決めない)/ `morning`(朝)/ `day`(昼)/ `evening`(夕方)/ `night`(夜) |
 | `description` | 場所の説明 `{ ja, en }`。`en` は生成に使う英語で、人物は書かない |
 | `image` | 画像(`refs/<画像の id>.png` など)。ないこともある |
+| `commercial` | `image` を販売に使えるかの印(「販売に使えるかの印」)。Euros 0.8 から。ないこともある |
 | `aspect` | 画像の向き。`portrait23`(縦長 2:3、1024×1536)/ `portrait34`(縦長 3:4、1536×2048)/ `portrait`(縦長 9:16、1152×2048)/ `square`(正方形、1536×1536)/ `landscape43`(横長 4:3、2048×1536)/ `landscape`(横長 16:9、2048×1152)。作品と同じ向きを選べる(2:3・3:4・4:3 は 0.6.1 から) |
 | `detail` | エンハンサー(MOSS-Image)で詳しくした場所の説明。`{ "en": 英語, "from": 元にした description.en }`。`from` が今の `description.en` と同じときだけ、背景の画像と作品で `description.en` の代わりに使う。省略できます(0.6.1 から) |
 | `basedOn` | 元にした背景の id(「これを元に新しく登録」で作ったとき)。省略できます |
@@ -389,5 +435,6 @@ ArtImage:
 | `cast` | 描いたときの配役(人物の枠の順に「名前(衣装の名前)」) |
 | `nsfw` | 描いたときの NSFW |
 | `enhanced` | エンハンサーが書き直した全体の説明(使ったときだけ) |
+| `commercial` | この画像を販売に使えるかの印(「販売に使えるかの印」)。Euros 0.8 から。ないこともある |
 
 キャラクターは、描くときの `appearance`(英語)を枠の説明に入れて描きます(装備品は入れません)。作品にはキャラクターや衣装の id だけが残るので、あとでキャラクターを直すと、次に描く絵から変わります。

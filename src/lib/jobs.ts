@@ -2,6 +2,7 @@ import type { ArtImage, Artwork, Settings } from "../types";
 import { type ComfyModels, type Graph, type ImageRequest, enhancePrompt, engineOf, generateImage, progressText } from "./comfy";
 import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, drawBlock, enhancerInput } from "./artwork";
 import { randomSeed } from "./character";
+import { commercialSettings, isApproved, judgeWorkflow } from "./commercial";
 import { sameMachine, unloadModel } from "./ollama";
 import { listArtworks, saveArtwork, saveFile } from "./storage";
 
@@ -12,6 +13,8 @@ import { listArtworks, saveArtwork, saveFile } from "./storage";
 export interface JobSpec {
   /** 画面で確かめたモデル(依頼の中身はモデルで変わるので、同じものを使う) */
   models: ComfyModels;
+  /** 「販売用に作る」。ステップ数などを、PC の設定(ターボ用など)ではなく、MOSS-Image の既定値にする */
+  commercial?: boolean;
   /** 1枚ずつ順に作る。meta は、できた画像と一緒に画面に返す(その画像を描いたプロンプトなど) */
   items: { request: ImageRequest; meta?: unknown }[];
   /** 描く前に一度だけ、MOSS-Image のエンハンサーで説明を詳しくする */
@@ -46,11 +49,15 @@ function storeArtworkImage(id: string, img: ArtImage, png: Uint8Array): Promise<
 const aborted = (signal: AbortSignal, e?: unknown) => signal.aborted || (e instanceof DOMException && e.name === "AbortError");
 
 /** 作業を行い、進み具合と結果を emit で知らせる。最後に必ず end を知らせる */
-export async function runJob(s: Settings, spec: JobSpec, signal: AbortSignal, emit: (e: JobEvent) => void): Promise<void> {
+export async function runJob(given: Settings, spec: JobSpec, signal: AbortSignal, emit: (e: JobEvent) => void): Promise<void> {
   let made = 0;
+  const s = spec.commercial ? commercialSettings(given) : given;
   const status = (text: string) => !signal.aborted && emit({ t: "status", text });
   try {
     const { models } = spec;
+    if (spec.commercial && ![models.unet, models.clip, models.vae, ...(models.lora ? [models.lora] : []), ...(models.upscale ? [models.upscale] : [])].every(isApproved)) {
+      throw new Error("販売用に使えないモデルが選ばれているので、描くのをやめました。もう一度押してください。");
+    }
     // 画面で OFF にしているはずだが、描く直前にも確かめる(ブラウザーから頼まれたときも)
     if (spec.artwork) artworkItems(spec.artwork, models, "");
     if (sameMachine(s.comfyUrl, s.ollamaUrl)) {
@@ -74,7 +81,7 @@ export async function runJob(s: Settings, spec: JobSpec, signal: AbortSignal, em
       let image: ArtImage | undefined;
       if (spec.artwork) {
         const a = spec.artwork.artwork;
-        image = artImage({ ...(meta as ArtMeta), engine: models.engine, width: request.width, height: request.height, nsfw: a.nsfw, ...(enhanced ? { enhanced } : {}) });
+        image = artImage({ ...(meta as ArtMeta), engine: models.engine, width: request.width, height: request.height, nsfw: a.nsfw, ...(enhanced ? { enhanced } : {}), commercial: judgeWorkflow(r.workflow) });
         await storeArtworkImage(a.id, image, r.png).catch((e: unknown) => {
           throw new Error(`画像を保存できませんでした:${e instanceof Error ? e.message : String(e)}`);
         });

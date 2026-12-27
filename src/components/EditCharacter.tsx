@@ -24,6 +24,8 @@ import { RegionSelector } from "./RegionSelector";
 import { SheetOptionsEditor } from "./SheetOptionsEditor";
 import { SheetViewer } from "./SheetViewer";
 import { FigureEditor } from "./ShapeEditor";
+import { CommercialMark, CommercialToggle, useDrawSettings } from "./CommercialMark";
+import { judgeRevision } from "../lib/commercial";
 import { CountSelect, JobStatus } from "./JobControls";
 import { ImageSuggest, addToDraft, applyAdditions } from "./ImageSuggest";
 import type { Addition } from "../lib/prompts";
@@ -56,7 +58,7 @@ interface EditCandidate {
 
 /** 編集:修正指示や外見の直接編集から、シートを描き直して新しい版にする */
 export function EditCharacter(props: { id: string; settings: Settings; onDone: (id: string) => void; onCancel: () => void }) {
-  const { settings } = props;
+  const settings = useDrawSettings(props.settings);
   const [ch, setCh] = useState<Character | null>(null);
   const [appearance, setAppearance] = useState<Appearance | null>(null);
   const [from, setFrom] = useState<EnSource>({});
@@ -552,6 +554,16 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
           </span>
           <JobStatus state={job.state} />
         </div>
+        <CommercialToggle
+          disabled={busy}
+          note={
+            method === "reference"
+              ? "「いまのシートを参照して直す」は使えないので、「同じ seed で描き直す」になり、1枚だけ作ります。"
+              : method === "redraw" && !judgeRevision(base, ch.revisions).ok
+                ? "いまのシートが販売に使えないので、範囲だけ描き直した画像も販売には使えません。「新しく描く」を選んでください。"
+                : undefined
+          }
+        />
 
         {candidates.length > 0 && (
           <>
@@ -566,6 +578,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
               ))}
             </div>
             {method === "redraw" && current && <SheetViewer src={urls[chosen]} label={`候補 ${chosen + 1}`} />}
+            {current && <CommercialMark mark={judgeRevision({ ...current.c, method: current.method, parentId: base.id }, ch.revisions)} />}
             {current && (
               <details className="prompt">
                 <summary>

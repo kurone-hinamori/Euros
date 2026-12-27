@@ -11,6 +11,7 @@ import { deleteArtwork, deleteFile, exportImage, listArtworks, loadFile, saveArt
 import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
+import { CommercialMark, CommercialToggle, useDrawSettings } from "./CommercialMark";
 import { CountSelect, JobStatus } from "./JobControls";
 import { ArtLayoutEditor, BiText, boxLabel } from "./ArtLayoutEditor";
 import { BackgroundPicker, LibThumb } from "./ArtPickers";
@@ -112,7 +113,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   const [catalogFor, setCatalogFor] = useState("");
   /** まとめて削除するために選んでいる画像の id(null は選んでいないとき) */
   const [picked, setPicked] = useState<string[] | null>(null);
-  const job = useImageJob(settings);
+  const job = useImageJob(useDrawSettings(settings));
   const latest = useRef(art);
   latest.current = art;
   const savedRef = useRef(saved);
@@ -471,6 +472,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
           </button>
           {note && <span className="muted small-text">{note}</span>}
         </div>
+        <CommercialToggle disabled={locked} />
         <JobStatus state={job.state} />
         {error && <p className="error">{error}</p>}
         <p className="muted small-text">
@@ -509,6 +511,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
             {shownImg && (
               <div>
                 <SheetViewer src={shownUrl} label={art.title || "作品"} />
+                <CommercialMark mark={shownImg.commercial} />
                 <div className="row">
                   <span className="muted small-text grow">
                     {[shownImg.cast.join("、"), shownImg.nsfw && "NSFW", shownImg.enhanced && "エンハンサーあり", `seed ${shownImg.seed}`, engineOf(shownImg.engine).label, new Date(shownImg.createdAt).toLocaleString()].filter(Boolean).join(" · ")}

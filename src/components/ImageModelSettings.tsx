@@ -60,6 +60,11 @@ export function ImageModelSettings({ settings, onChange }: { settings: Settings;
           ))}
         </select>
         <small className="muted">{def.note}</small>
+        {def.id === "minimax_h3" && (
+          <small className="error">
+            販売する画像には使わないでください。MiniMax-H3-Image のライセンスでは、作った画像を米国・EU・英国・韓国へ配れません。AI で作った画像だと表示する義務もあります。
+          </small>
+        )}
       </label>
       {FILE_KINDS.map((k) => {
         const list = lists?.[k] ?? [];

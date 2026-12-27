@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------- キャラクター
 // character.json の形。ほかのアプリ(Notos など)も読むので、形を変えるときは
 // CHARACTER_SCHEMA_VERSION を上げ、docs/character-format.md も直す。
+// 2 は使わない(v0.7.2 の開発中の版が、1 と同じ中身に 2 と書いたことがある)。次は 3 にする。
 
 export const CHARACTER_SCHEMA_VERSION = 1;
 
@@ -63,6 +64,18 @@ export type ImageEngine = "moss" | "minimax_h3";
 /** 0〜1000 の [上, 左, 下, 右] */
 export type Box1000 = [number, number, number, number];
 
+/** 販売に使えるかの印(画像ごと)。使ったモデルのライセンスだけを見た目安。v0.8.0 で足した項目なので、前の画像にはない */
+export interface Commercial {
+  ok: boolean;
+  /** 使えない理由(日本語)。ok なら空 */
+  reasons: string[];
+  /** 描くのに使ったモデルのファイル(拡大を含む) */
+  models: string[];
+  /** 判定の決まりの版 */
+  rule: number;
+  checkedAt: string;
+}
+
 /** 修正指示で変わった項目 */
 export interface AppearanceChange {
   key: AppearanceKey;
@@ -108,6 +121,8 @@ export interface Revision {
   layout?: SheetLayout;
   /** シートに描かせたプロフィールの文字(構成 2 の版だけ。1行ずつ) */
   sheetText?: string[];
+  /** 販売に使えるか */
+  commercial?: Commercial;
 }
 
 export interface Character {
@@ -207,6 +222,8 @@ export interface Outfit {
   accessories: AppearanceField;
   /** 見本の画像(refs/<id>.png など)。ないこともある */
   image?: string;
+  /** 見本の画像を販売に使えるか */
+  commercial?: Commercial;
   /** 登録元のキャラクターと版(キャラクターから登録したとき) */
   source?: { characterId: string; revisionId?: string };
 }
@@ -258,6 +275,8 @@ export interface Equipment {
   description: AppearanceField;
   /** 見本の画像(refs/<id>.png など)。ないこともある */
   image?: string;
+  /** 見本の画像を販売に使えるか */
+  commercial?: Commercial;
   /** 登録元のキャラクターと版(キャラクターから登録したとき) */
   source?: { characterId: string; revisionId?: string };
   /** 3D の目安の型(Boreas が読む)。v0.4.0 で足した項目なので、ないこともある */
@@ -305,6 +324,8 @@ export interface Background {
   description: AppearanceField;
   /** 画像(refs/<id>.png など)。ないこともある */
   image?: string;
+  /** 画像を販売に使えるか */
+  commercial?: Commercial;
   /** 画像の向き(作ったときのもの) */
   /**
    * エンハンサー(MOSS-Image)で詳しくした場所の説明(英語)。from は元にした description.en。
@@ -392,6 +413,8 @@ export interface ArtImage {
   nsfw: boolean;
   /** エンハンサーが書き直した全体の説明(使ったとき) */
   enhanced?: string;
+  /** 販売に使えるか */
+  commercial?: Commercial;
 }
 
 export const ARTWORK_SCHEMA_VERSION = 1;
@@ -505,6 +528,8 @@ export interface Settings {
   webPort?: number;
   /** Web 版を使える Tailscale のアカウント(ログインしたときのメールアドレスなど) */
   webUser?: string;
+  /** 「販売用に作る」で描くときだけ付ける(保存しない。lib/commercial.ts の commercialSettings) */
+  commercialOnly?: boolean;
 }
 
 /** Web 版の既定のポート(Notos の 8720 と重ならないようにする) */

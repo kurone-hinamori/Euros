@@ -3,6 +3,7 @@ import { EQUIPMENT_SCHEMA_VERSION } from "../types";
 import type { PendingReference } from "./character";
 import { withEquipmentShape } from "./figure";
 import { loadFile, newId, saveEquipment, saveFile } from "./storage";
+import { markOfImage } from "./commercial";
 
 // 登録した装備品。キャラクターに持たせるときは、外見の装備品(equipment)に説明を足すか入れ替える。
 // 見本の画像は、説明がないときだけ「装備品だけ」の参照画像として足す。
@@ -14,10 +15,10 @@ const trimDot = (t: string) => t.trim().replace(/[.。、,;]+$/, "");
 
 /** 見本の画像を入れ替える(null なら外す)。保存はしない */
 export async function setEquipmentImage(e: Equipment, image: { bytes: Uint8Array; ext: string } | null): Promise<Equipment> {
-  if (!image) return { ...e, image: undefined };
+  if (!image) return { ...e, image: undefined, commercial: undefined };
   const file = `refs/${newId()}.${image.ext}`;
   await saveFile(e.id, file, image.bytes, "equipment");
-  return { ...e, image: file };
+  return { ...e, image: file, commercial: markOfImage(image.bytes) };
 }
 
 /** 装備品を新しく登録する */

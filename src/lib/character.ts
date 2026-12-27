@@ -1,6 +1,7 @@
 import type { Appearance, Character, Figure, ImageEngine, Profile, ReferenceImage, Revision, SheetLayout, SheetOptions } from "../types";
 import { APPEARANCE_KEYS, CHARACTER_SCHEMA_VERSION } from "../types";
 import type { ComfyModels, Graph } from "./comfy";
+import { judgeRevision } from "./commercial";
 import { newId, saveCharacter, saveFile } from "./storage";
 
 export const emptyProfile = (): Profile => ({ name: "", reading: "", age: "", gender: "", species: "", role: "", personality: "", speech: "", background: "", notes: "" });
@@ -49,9 +50,9 @@ export interface Candidate {
 }
 
 /** 候補から版を作る */
-export function revisionOf(c: Candidate, kind: Revision["kind"], extra: Partial<Revision> = {}): Revision {
+export function revisionOf(c: Candidate, kind: Revision["kind"], extra: Partial<Revision> = {}, revisions: Revision[] = []): Revision {
   const id = newId();
-  return {
+  const rev: Revision = {
     id,
     createdAt: c.createdAt,
     kind,
@@ -71,6 +72,7 @@ export function revisionOf(c: Candidate, kind: Revision["kind"], extra: Partial<
     ...(c.sheetText ? { sheetText: c.sheetText } : {}),
     ...extra,
   };
+  return { ...rev, commercial: judgeRevision(rev, revisions) };
 }
 
 /** 新しいキャラクターを保存する(参照画像、シート、character.json の順) */
@@ -123,7 +125,7 @@ export async function storeReferences(characterId: string, refs: PendingReferenc
 
 /** 候補を新しい版として加え、採用して保存する */
 export async function addRevision(ch: Character, c: Candidate, extra: Partial<Revision> & Pick<Revision, "kind">): Promise<Character> {
-  const rev = revisionOf(c, extra.kind, extra);
+  const rev = revisionOf(c, extra.kind, extra, ch.revisions);
   await saveFile(ch.id, rev.image!, c.png);
   const next: Character = {
     ...ch,

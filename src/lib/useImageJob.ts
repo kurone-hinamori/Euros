@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArtImage, Settings } from "../types";
 import { type ComfyModels, type GenerateResult, type ImageRequest, detectComfy, progressText } from "./comfy";
 import { type JobEvent, type JobSpec, localRunner } from "./jobs";
+import { judgeWorkflow, rememberMark } from "./commercial";
 import { isWeb } from "./platform";
 import { remoteRunner } from "../web/link";
 
@@ -57,7 +58,7 @@ export function useImageJob(settings: Settings) {
         setState({ kind: "running", text: "ComfyUI のモデルを確認しています" });
         const models = await detectComfy(settings, { signal: ctrl.signal, onProgress: (p) => !ctrl.signal.aborted && setState({ kind: "running", text: progressText(p) }) });
         if (ctrl.signal.aborted) throw new DOMException("中断しました", "AbortError");
-        const spec: JobSpec = { models, ...prepare(models) };
+        const spec: JobSpec = { models, ...(settings.commercialOnly ? { commercial: true } : {}), ...prepare(models) };
         if (!spec.items.length && !spec.enhance && !spec.artwork) {
           setState({ kind: "idle" });
           return 0;
@@ -79,6 +80,7 @@ export function useImageJob(settings: Settings) {
                 return;
               case "result": {
                 const r: JobResult<M> = { png: ev.png, workflow: ev.workflow, promptId: ev.promptId, models: ev.models, meta: ev.meta as M, image: ev.image };
+                rememberMark(r.png, judgeWorkflow(r.workflow));
                 made++;
                 last = r as JobResult;
                 chain = chain.then(() => on.result?.(r, ev.i)).catch(() => undefined);

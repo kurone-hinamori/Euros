@@ -11,6 +11,8 @@ import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { deleteOutfit, listOutfits, saveOutfit } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
+import { CommercialMark, CommercialToggle, useDrawSettings } from "./CommercialMark";
+import { markOfImage } from "../lib/commercial";
 import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
 import { ZoomImg } from "./SheetViewer";
 import { ImageSuggest, addToDraft } from "./ImageSuggest";
@@ -98,7 +100,8 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
   const [busy, setBusy] = useState<"translate" | "generate" | "save" | "read" | null>(null);
   /** 説明から画像を作るときの画風 */
   const [style, setStyle] = useState(STYLE_PRESETS[0].en);
-  const job = useImageJob(props.settings);
+  const drawSettings = useDrawSettings(props.settings);
+  const job = useImageJob(drawSettings);
   /** 一度に作る枚数と、作った画像 */
   const [count, setCount] = useState(DEFAULT_COUNT);
   const { made, add: addMade } = useMadeImages();
@@ -233,6 +236,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
           }}
         >
           {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "見本"} /> : <div className="noimage">画像をここにドロップ</div>}
+          {shownUrl && <CommercialMark mark={image ? markOfImage(image.bytes) : o?.commercial} />}
           <MadeStrip made={made} active={image?.bytes} original={{ url: savedUrl, active: image === undefined, onPick: () => setImage(undefined) }} onPick={pickMade} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
@@ -265,6 +269,7 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
               )}
               <CountSelect value={count} onChange={setCount} disabled={!!busy} />
             </div>
+            <CommercialToggle disabled={!!busy} />
             <JobStatus state={job.state} small />
           </div>
           <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => void pickFile(e.target.files).then(() => (e.target.value = ""))} />

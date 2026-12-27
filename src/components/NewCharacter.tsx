@@ -20,6 +20,8 @@ import { EquipmentPicker } from "./EquipmentPicker";
 import { ReferencePicker } from "./ReferencePicker";
 import { SheetOptionsEditor } from "./SheetOptionsEditor";
 import { SheetViewer } from "./SheetViewer";
+import { CommercialMark, CommercialToggle, useDrawSettings } from "./CommercialMark";
+import { judgeRevision } from "../lib/commercial";
 import { CountSelect, JobStatus } from "./JobControls";
 import { APPEARANCE_LABEL } from "../types";
 import { ImageSuggest, addToDraft, applyAdditions } from "./ImageSuggest";
@@ -29,7 +31,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** 新規作成:日本語の説明 → 外見の整理(Ollama) → シートの生成(ComfyUI) → 採用して保存 */
 export function NewCharacter(props: { settings: Settings; onCreated: (id: string) => void }) {
-  const { settings } = props;
+  const settings = useDrawSettings(props.settings);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [refs, setRefs] = useState<PendingReference[]>([]);
@@ -270,8 +272,9 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
   const urls = useMemo(() => candidates.map((c) => URL.createObjectURL(new Blob([c.png as BlobPart], { type: "image/png" }))), [candidates]);
   useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
 
-  const refWarning =
-    engine.id === "moss" ? "MOSS-Image で参照画像を使うには Edit LoRA が必要です(設定の画面で確認できます)。ない場合、参照画像は使わずに描きます。" : undefined;
+  const refWarning = settings.commercialOnly
+    ? "「販売用に作る」を選んでいるので、参照画像は使わずに描きます。"
+    : engine.id === "moss" ? "MOSS-Image で参照画像を使うには Edit LoRA が必要です(設定の画面で確認できます)。ない場合、参照画像は使わずに描きます。" : undefined;
   const current = candidates[chosen];
 
   return (
@@ -431,6 +434,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
               </span>
               <JobStatus state={job.state} />
             </div>
+            <CommercialToggle disabled={busy} />
             {candidates.length > 0 && (
               <>
                 {candidates.length > 1 && (
@@ -443,6 +447,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
                   </div>
                 )}
                 <SheetViewer src={urls[chosen]} label={`候補 ${chosen + 1}`} />
+                {current && <CommercialMark mark={judgeRevision({ ...current, method: "fresh" }, [])} />}
                 {current && (
                   <details className="prompt">
                     <summary>この候補のプロンプト(seed {current.seed})</summary>

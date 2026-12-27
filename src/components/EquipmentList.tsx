@@ -12,6 +12,8 @@ import { deleteEquipment, listEquipment, loadFile, saveEquipment } from "../lib/
 import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
+import { CommercialMark, CommercialToggle, useDrawSettings } from "./CommercialMark";
+import { markOfImage } from "../lib/commercial";
 import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
 import { ZoomImg } from "./SheetViewer";
 import { ImageSuggest, addToDraft } from "./ImageSuggest";
@@ -133,7 +135,8 @@ function EquipmentEditor(props: {
   /** 説明から画像を作るときの画風と、似せる装備品 */
   const [style, setStyle] = useState(STYLE_PRESETS[0].en);
   const [similar, setSimilar] = useState<Equipment | undefined>(props.basedOn?.image ? props.basedOn : undefined);
-  const job = useImageJob(props.settings);
+  const drawSettings = useDrawSettings(props.settings);
+  const job = useImageJob(drawSettings);
   /** 一度に作る枚数と、作った画像 */
   const [count, setCount] = useState(DEFAULT_COUNT);
   const { made, add: addMade } = useMadeImages();
@@ -282,6 +285,7 @@ function EquipmentEditor(props: {
           }}
         >
           {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "見本"} /> : <div className="noimage">画像をここにドロップ</div>}
+          {shownUrl && <CommercialMark mark={image ? markOfImage(image.bytes) : o?.commercial} />}
           <MadeStrip made={made} active={image?.bytes} original={{ url: savedUrl, active: image === undefined, onPick: () => setImage(undefined) }} onPick={(b, ext) => setImage(pngImage(b, ext))} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
@@ -324,6 +328,7 @@ function EquipmentEditor(props: {
               )}
               <CountSelect value={count} onChange={setCount} disabled={!!busy} />
             </div>
+            <CommercialToggle disabled={!!busy} />
             <JobStatus state={job.state} small />
           </div>
           <p className="muted small-text">

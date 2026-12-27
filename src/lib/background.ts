@@ -3,6 +3,7 @@ import { BACKGROUND_SCHEMA_VERSION } from "../types";
 import { DEFAULT_NEGATIVE, type EngineDef } from "./comfy";
 import { chatJson } from "./ollama";
 import { newId, saveBackground, saveFile } from "./storage";
+import { markOfImage } from "./commercial";
 
 // 登録した背景。キャラクターと組み合わせて使い回せるよう、人のいない場所だけの絵にする。
 
@@ -105,10 +106,10 @@ export async function translateBackground(s: Settings, ja: string, signal?: Abor
 
 /** 画像を入れ替える(null なら外す)。保存はしない */
 export async function setBackgroundImage(b: Background, image: { bytes: Uint8Array; ext: string } | null): Promise<Background> {
-  if (!image) return { ...b, image: undefined };
+  if (!image) return { ...b, image: undefined, commercial: undefined };
   const file = `refs/${newId()}.${image.ext}`;
   await saveFile(b.id, file, image.bytes, "backgrounds");
-  return { ...b, image: file };
+  return { ...b, image: file, commercial: markOfImage(image.bytes) };
 }
 
 /** 背景を新しく登録する */

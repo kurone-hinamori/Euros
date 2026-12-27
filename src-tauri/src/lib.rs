@@ -372,6 +372,8 @@ fn delete_file(app: AppHandle, id: String, file: String, kind: Option<String>) -
 
 /// 読み込めるキャラクターの形の版(src/types.ts の CHARACTER_SCHEMA_VERSION)
 const SCHEMA_VERSION: u64 = 1;
+/// v0.7.2 の開発中の版が書いた番号。中身は 1 と同じなので読み込む。形を変えるときは、この番号を飛ばして 3 にする
+const SCHEMA_VERSION_SAME_AS_1: u64 = 2;
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5000;
@@ -463,7 +465,7 @@ fn import_into(library: &Path, path: &Path, mode: Option<&str>, new_id: Option<S
         return Err("Euros のキャラクターではありません".into());
     }
     let version = character.get("schemaVersion").and_then(Value::as_u64).unwrap_or(0);
-    if version == 0 || version > SCHEMA_VERSION {
+    if version == 0 || (version > SCHEMA_VERSION && version != SCHEMA_VERSION_SAME_AS_1) {
         return Err(format!("新しい版の Euros で作られたキャラクターです(形式 v{version})。Euros を更新してください"));
     }
     let id = character.get("id").and_then(Value::as_str).filter(|s| valid_id(s)).ok_or("キャラクターの id が正しくありません")?.to_string();
@@ -754,9 +756,17 @@ mod tests {
         let file2 = lib.join("new.euros");
         let mut zip = zip::ZipWriter::new(fs::File::create(&file2).unwrap());
         zip.start_file("character.json", o).unwrap();
-        zip.write_all(br#"{"schemaVersion":2,"app":"Euros","id":"c9"}"#).unwrap();
+        zip.write_all(br#"{"schemaVersion":3,"app":"Euros","id":"c9"}"#).unwrap();
         zip.finish().unwrap();
         assert!(import_into(&lib, &file2, None, None).is_err());
+
+        // 開発中の版が 2 と書いたファイルは、1 と同じように読み込む
+        let file3 = lib.join("dev.euros");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&file3).unwrap());
+        zip.start_file("character.json", o).unwrap();
+        zip.write_all(br#"{"schemaVersion":2,"app":"Euros","id":"c8"}"#).unwrap();
+        zip.finish().unwrap();
+        assert!(import_into(&lib, &file3, None, None).is_ok());
         assert!(import_into(&lib, &lib.join("missing.euros"), None, None).is_err());
     }
 }

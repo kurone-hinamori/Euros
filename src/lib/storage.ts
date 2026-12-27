@@ -1,6 +1,6 @@
 import { call as invoke, readLibraryFile, writeLibraryFile } from "./platform";
 import type { Appearance, Artwork, Background, Character, CharacterSummary, Equipment, Outfit, Settings } from "../types";
-import { APPEARANCE_KEYS, DEFAULT_SETTINGS } from "../types";
+import { APPEARANCE_KEYS, CHARACTER_SCHEMA_VERSION, DEFAULT_SETTINGS } from "../types";
 import { normalizeFigure, withEquipmentShape } from "./figure";
 
 export const listCharacters = () => invoke<CharacterSummary[]>("list_characters");
@@ -12,6 +12,8 @@ export const loadCharacter = async (id: string) => {
   const c = await invoke<Character>("load_character", { id });
   return {
     ...c,
+    // v0.7.2 の開発中の版が 2 と書いたファイルが残っている。中身は 1 と同じなので、次に保存するときに直す
+    schemaVersion: c.schemaVersion === 2 ? CHARACTER_SCHEMA_VERSION : c.schemaVersion,
     // 種族は v0.6.0 で足した項目
     profile: { ...c.profile, species: c.profile.species ?? "" },
     appearance: fillAppearance(c.appearance),

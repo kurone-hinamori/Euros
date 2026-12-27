@@ -12,6 +12,7 @@ import { useAutoRetry } from "../lib/useAutoRetry";
 import { installUpdate } from "../lib/updater";
 import { appVersion as getVersion, isWeb } from "../lib/platform";
 import { WebSettings } from "./WebSettings";
+import { CommercialSettings } from "./CommercialSettings";
 
 type Status = { ok: boolean; text: string } | null;
 
@@ -173,6 +174,8 @@ export function SettingsView({ settings, onChange, webStatus }: { settings: Sett
           </div>
         )}
       </section>
+
+      <CommercialSettings />
 
       {!isWeb && <WebSettings settings={settings} status={webStatus} onChange={onChange} />}
 
