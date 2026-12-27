@@ -152,6 +152,7 @@ fn summarize(c: &Value) -> Value {
         "updatedAt": c.get("updatedAt"),
         "revisionCount": c.get("revisions").and_then(Value::as_array).map_or(0, Vec::len),
         "sheet": sheet,
+        "imported": c.get("imported").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 
@@ -370,6 +371,19 @@ fn delete_file(app: AppHandle, id: String, file: String, kind: Option<String>) -
 
 // ---------------------------------------------------------------- .euros(受け渡し用の zip)
 
+/// 読み込んだキャラクターと、その版に印を付け、ファイルに書かれた「販売に使えるか」の印を捨てる。
+/// ファイルの中身は書き換えられるので、印も使ったモデルの記録も信用しない(判定は src/lib/commercial.ts)
+fn mark_imported(character: &mut Value) {
+    if let Some(c) = character.as_object_mut() {
+        c.insert("imported".into(), json!(true));
+    }
+    let revisions = character.get_mut("revisions").and_then(Value::as_array_mut);
+    for r in revisions.into_iter().flatten().filter_map(Value::as_object_mut) {
+        r.remove("commercial");
+        r.insert("imported".into(), json!(true));
+    }
+}
+
 /// 読み込めるキャラクターの形の版(src/types.ts の CHARACTER_SCHEMA_VERSION)
 const SCHEMA_VERSION: u64 = 1;
 /// v0.7.2 の開発中の版が書いた番号。中身は 1 と同じなので読み込む。形を変えるときは、この番号を飛ばして 3 にする
@@ -468,6 +482,7 @@ fn import_into(library: &Path, path: &Path, mode: Option<&str>, new_id: Option<S
     if version == 0 || (version > SCHEMA_VERSION && version != SCHEMA_VERSION_SAME_AS_1) {
         return Err(format!("新しい版の Euros で作られたキャラクターです(形式 v{version})。Euros を更新してください"));
     }
+    mark_imported(&mut character);
     let id = character.get("id").and_then(Value::as_str).filter(|s| valid_id(s)).ok_or("キャラクターの id が正しくありません")?.to_string();
     let name = character.pointer("/profile/name").cloned().unwrap_or(Value::Null);
 
@@ -768,5 +783,30 @@ mod tests {
         zip.finish().unwrap();
         assert!(import_into(&lib, &file3, None, None).is_ok());
         assert!(import_into(&lib, &lib.join("missing.euros"), None, None).is_err());
+    }
+
+    #[test]
+    fn import_drops_commercial_marks() {
+        use std::io::Write;
+        let lib = temp("marks");
+        let file = lib.join("marks.euros");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&file).unwrap());
+        zip.start_file("character.json", zip::write::SimpleFileOptions::default()).unwrap();
+        let c = json!({ "schemaVersion": 1, "app": "Euros", "id": "c1", "imported": false, "revisions": [
+            { "id": "r1", "imported": false, "commercial": { "ok": true } }, { "id": "r2" }, 3
+        ] });
+        zip.write_all(c.to_string().as_bytes()).unwrap();
+        zip.finish().unwrap();
+        import_into(&lib, &file, None, None).unwrap();
+        import_into(&lib, &file, Some("replace"), None).unwrap();
+        import_into(&lib, &file, Some("copy"), Some("c2".into())).unwrap();
+        for id in ["c1", "c2"] {
+            let v: Value = serde_json::from_str(&fs::read_to_string(lib.join("characters").join(id).join("character.json")).unwrap()).unwrap();
+            assert_eq!(v["imported"], json!(true));
+            assert_eq!(summarize(&v)["imported"], json!(true));
+            assert_eq!(v["revisions"][0], json!({ "id": "r1", "imported": true }));
+            assert_eq!(v["revisions"][1]["imported"], json!(true));
+        }
+        assert_eq!(summarize(&json!({ "id": "own" }))["imported"], json!(false));
     }
 }

@@ -74,6 +74,7 @@ refs/<参照画像の id>.<拡張子>
 | `sheet` | SheetOptions | シートの作り方(表情など) |
 | `revisions` | Revision[] | シートの版(古い順) |
 | `currentRevision` | string? | 採用中の版の id |
+| `imported` | boolean | `.euros` から読み込んだキャラクターなら `true`。Euros 0.8.1 から。省略できます |
 | `figure` | Figure? | 3D の目安(身長・体型、人ではない登場人物の形と大きさ)。Euros 0.4 から。ないこともある |
 
 ### いまのシートの画像
@@ -200,6 +201,7 @@ Boreas などが、3D の素体や形の目安を作るための数値です。E
 | `sheetText` | `layout` が `2` の版で、シートに描かせたプロフィールの文字(1行ずつの配列) |
 | `image` | できた画像(`sheets/<id>.png`)。失敗した版にはない |
 | `commercial` | `image` を販売に使えるかの印。「販売に使えるかの印」の Commercial。Euros 0.8 から。ないこともある |
+| `imported` | `.euros` から読み込んだ版なら `true`。Euros 0.8.1 から。ないときは、読み込みの記録がない |
 
 ## 販売に使えるかの印(commercial)
 
@@ -210,7 +212,7 @@ Euros 0.8 から、作った画像ごとに、描くのに使ったモデルを�
 | `ok` | 販売に使えるなら `true` |
 | `reasons` | 使えない理由(日本語の文の配列)。`ok` が `true` なら空 |
 | `models` | 描くのに使ったモデルのファイル名(拡散モデル・テキストエンコーダー・VAE・LoRA・拡大)。記録がないときは空 |
-| `rule` | 判定の決まりの版(いまは `1`)。確かめたモデルの一覧や条件を変えたら上げる |
+| `rule` | 判定の決まりの版(いまは `2`)。確かめたモデルの一覧や条件を変えたら上げる |
 | `checkedAt` | 判定した日時 |
 
 置き場所と、印が表す画像:
@@ -221,8 +223,9 @@ Euros 0.8 から、作った画像ごとに、描くのに使ったモデルを�
 | `outfit.json` / `equipment.json` / `background.json` | `commercial` | `image` |
 | `artwork.json` | `images[].commercial` | その画像の `file` |
 
-次をすべて満たすときだけ `true` にします(`rule` が `1` のとき)。
+次をすべて満たすときだけ `true` にします(`rule` が `2` のとき。`1` には、最初の条件がありません)。
 
+- `.euros` から読み込んだ版ではない
 - 使ったモデルのファイル名が、すべて次のどれかである:`moss_image_sft_int8_convrot.safetensors`・`qwen3.5_9b_w4a8_gptq.safetensors`・`flux2-vae_small.safetensors`(Comfy-Org/MOSS-Image の配布物、Apache-2.0)・`RealESRGAN_x4plus_anime_6B.safetensors`(BSD-3-Clause)。LoRA は、どれも認めない
 - 参照画像を使っていない
 - 前の版の画像を元に描いた版(`method` が `reference` か `redraw`)では、元の版も条件を満たす。`fresh` と `same_seed` は前の版の画像を使わないので、たどらない
@@ -230,14 +233,14 @@ Euros 0.8 から、作った画像ごとに、描くのに使ったモデルを�
 
 作品は、キャラクター・衣装・背景の説明(文章)だけを使って描き、登録した画像は使いません。そのため、登録した画像の印とは関係なく判定します。
 
-判定は、使ったモデルのライセンスだけを見た目安です。法律の専門家の確認ではありません。ファイルの中身ではなく名前で見分けます。絵がほかの作品に似ていないか、販売する所の決まりに合うかは見ていません。ほかの人から受け取った `.euros` の印も、そのまま残ります。
+判定は、使ったモデルのライセンスだけを見た目安です。法律の専門家の確認ではありません。ファイルの中身ではなく名前で見分けます。絵がほかの作品に似ていないか、販売する所の決まりに合うかは見ていません。`.euros` を読み込むときは、中身を書き換えられるので、ファイルに書かれた印を捨て、すべての版に `imported: true` を付けます。その版は、いつも販売に使えません(読み込んだあとに Euros で描いた版は、ふつうに判定します)。Euros 0.8.0 で読み込んだものには、この記録がなく、ファイルの印が残っています。
 
 ```json
 "commercial": {
   "ok": false,
   "reasons": ["販売に使えると確かめていないモデルを使っています:mossImage_sft_int8_turbo.safetensors"],
   "models": ["mossImage_sft_int8_turbo.safetensors", "qwen3.5_9b_w4a8_gptq.safetensors", "flux2-vae_small.safetensors"],
-  "rule": 1,
+  "rule": 2,
   "checkedAt": "2026-12-27T03:59:16.839Z"
 }
 ```

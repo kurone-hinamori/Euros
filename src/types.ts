@@ -123,6 +123,8 @@ export interface Revision {
   sheetText?: string[];
   /** 販売に使えるか */
   commercial?: Commercial;
+  /** .euros から読み込んだ版(読み込むときに Rust が付ける)。記録を信用できないので、販売には使えない。v0.8.1 で足した */
+  imported?: boolean;
 }
 
 export interface Character {
@@ -145,6 +147,8 @@ export interface Character {
   currentRevision?: string;
   /** 3D の目安(Boreas が読む)。v0.4.0 で足した項目なので、ないこともある */
   figure?: Figure;
+  /** .euros から読み込んだキャラクター。v0.8.1 で足した項目なので、それより前に読み込んだものにはない */
+  imported?: boolean;
 }
 
 // ---------------------------------------------------------------- 3D の目安
@@ -486,6 +490,8 @@ export interface CharacterSummary {
   updatedAt: string;
   revisionCount: number;
   sheet: string | null;
+  /** .euros から読み込んだ */
+  imported?: boolean;
 }
 
 // ---------------------------------------------------------------- 設定

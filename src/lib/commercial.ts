@@ -6,7 +6,7 @@ import { listCharacters, loadCharacter, saveCharacter } from "./storage";
 // Notos は、画像ごとに保存した印(commercial)だけを見る。形は docs/character-format.md に書く。
 
 /** 判定の決まりの版。APPROVED や条件を変えたら上げる */
-export const COMMERCIAL_RULE = 1;
+export const COMMERCIAL_RULE = 2;
 
 /** 「販売用に作る」で使うファイル(MOSS-Image の通常の版) */
 export const COMMERCIAL_FILES: Required<ImageFiles> = {
@@ -55,10 +55,12 @@ export function judgeWorkflow(workflow: unknown): Commercial {
   return mark(reasons, models);
 }
 
-export type Judged = Pick<Revision, "workflow" | "references" | "method" | "parentId">;
+export type Judged = Pick<Revision, "workflow" | "references" | "method" | "parentId" | "imported">;
 
 /** シートの版の判定。前の版の画像を元に描いた版(参照・範囲の描き直し)は、元の版もたどる */
 export function judgeRevision(r: Judged, revisions: Revision[], seen: string[] = []): Commercial {
+  // ファイルの中身は書き換えられるので、モデルの記録があっても認めない
+  if (r.imported) return mark([".euros から読み込んだシートです(作り方を Euros で確かめられません)"], []);
   const { reasons, models } = modelReasons(r.workflow);
   if (r.references.some((x) => !x.startsWith("sheet:"))) reasons.push(REFERENCED);
   const from = r.references.filter((x) => x.startsWith("sheet:")).map((x) => x.slice(6));

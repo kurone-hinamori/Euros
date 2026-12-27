@@ -107,7 +107,10 @@ export function CharacterList(props: { settings: Settings; onOpen: (id: string) 
             <button key={c.id} className="tile" onClick={() => props.onOpen(c.id)}>
               <Thumb id={c.id} file={c.sheet} />
               <div className="meta">
-                <div className="name">{c.name || "(名前なし)"}</div>
+                <div className="name">
+                  {c.name || "(名前なし)"}
+                  {c.imported && <span className="tag">読み込み</span>}
+                </div>
                 <div className="sub">
                   {c.reading && `${c.reading} · `}
                   {dateOf(c.updatedAt)} · 版 {c.revisionCount}

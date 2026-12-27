@@ -1,4 +1,4 @@
-import { markRevisions } from "../lib/commercial";
+import { judgeRevision, markRevisions } from "../lib/commercial";
 import { CommercialMark } from "./CommercialMark";
 import { useEffect, useState } from "react";
 import { ask } from "../lib/platform";
@@ -172,6 +172,11 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
         <h2>
           {p.name || "(名前なし)"}
           {p.reading && <span className="reading">{p.reading}</span>}
+          {ch.imported && (
+            <span className="tag" title=".euros から読み込んだキャラクターです。読み込んだシートは販売に使えません(「販売用に作る」で新しく描いたシートは使えます)">
+              読み込み
+            </span>
+          )}
         </h2>
         <div className="grow" />
         <button className="primary" onClick={() => props.onEdit(ch.id)}>
@@ -382,8 +387,8 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
                 <tr>
                   <th>販売</th>
                   <td>
-                    <CommercialMark mark={shown.commercial} />
-                    {shown.image && !shown.commercial && !!shown.workflow && (
+                    <CommercialMark mark={shown.commercial ?? (shown.imported ? judgeRevision(shown, revs) : undefined)} />
+                    {shown.image && !shown.commercial && !shown.imported && !!shown.workflow && (
                       <button className="small" onClick={() => void saveMarks()}>
                         このキャラクターのシートに印を付ける
                       </button>
@@ -430,6 +435,7 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
                     <div className="rev-title">
                       版 {numberOf(r)} · {KIND_LABEL[r.kind]}
                       {r.id === currentRev?.id && <span className="tag">採用中</span>}
+                      {r.imported && <span className="tag">読み込み</span>}
                       {r.commercial?.ok && <span className="tag">販売可</span>}
                     </div>
                     <div className="muted small-text">
