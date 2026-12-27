@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { ask, download, isWeb } from "../lib/platform";
-import type { ArtImage, Artwork, Settings, TimeOfDay } from "../types";
-import { ART_ASPECTS, ART_ASPECT_LABEL, ART_SIZE, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
+import type { ArtImage, ArtPurpose, Artwork, NotosStory, Settings, TimeOfDay } from "../types";
+import { ART_ASPECTS, ART_ASPECT_LABEL, ART_PURPOSES, ART_PURPOSE_LABEL, ART_SIZE, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
 import { randomSeed } from "../lib/character";
 import { engineOf } from "../lib/comfy";
-import { type ArtCatalog, copyArtwork, emptyText, enhancerInput, fitHeights, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, translateArtwork } from "../lib/artwork";
+import { type ArtCatalog, copyArtwork, emptyText, enhancerInput, fitCoverTexts, fitHeights, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, sameTitle, translateArtwork } from "../lib/artwork";
 import { STYLE_PRESETS } from "../lib/sheet";
-import { deleteArtwork, deleteFile, exportImage, listArtworks, loadFile, saveArtwork } from "../lib/storage";
+import { deleteArtwork, deleteFile, exportImage, listArtworks, listStories, loadFile, saveArtwork } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
@@ -75,7 +75,7 @@ export function ArtworkList(props: { settings: Settings }) {
               <LibThumb id={a.id} file={a.images[0]?.file} kind="artworks" empty="まだ描いていません" />
               <div className="meta">
                 <div className="name">{a.title || "タイトルなし"}</div>
-                <div className="sub">{[ART_ASPECT_LABEL[a.aspect], ...a.boxes.filter((b) => b.kind === "character").map(boxLabel), `${a.images.length}枚`].join(" · ")}</div>
+                <div className="sub">{[a.purpose && ART_PURPOSE_LABEL[a.purpose], a.notos?.title, ART_ASPECT_LABEL[a.aspect], ...a.boxes.filter((b) => b.kind === "character").map(boxLabel), `${a.images.length}枚`].filter(Boolean).join(" · ")}</div>
               </div>
             </button>
           ))}
@@ -113,7 +113,12 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   const [catalogFor, setCatalogFor] = useState("");
   /** まとめて削除するために選んでいる画像の id(null は選んでいないとき) */
   const [picked, setPicked] = useState<string[] | null>(null);
-  const job = useImageJob(useDrawSettings(settings));
+  /** 本に使う作品では、「販売用に作る」をほかの画面と分けて、開くたびに ON から始める(付け忘れると、本に使えない) */
+  const [bookSale, setBookSale] = useState(true);
+  const job = useImageJob(useDrawSettings(settings, art.purpose ? bookSale : undefined));
+  /** Notos の物語(読み終えるまでは null) */
+  const [stories, setStories] = useState<NotosStory[] | null>(null);
+  const [storyError, setStoryError] = useState("");
   const latest = useRef(art);
   latest.current = art;
   const savedRef = useRef(saved);
@@ -152,6 +157,38 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   useLeaveGuard(busy === "generate" ? "画像を作っています。画面を離れると中断します。" : dirty && busy !== "save" ? "保存していない作品の変更があります。画面を離れると変更は消えます。" : null);
 
   const set = (patch: Partial<Artwork>) => setArt((a) => ({ ...a, ...patch }));
+
+  const forBook = !!art.purpose;
+  useEffect(() => {
+    if (!forBook) return;
+    listStories()
+      .then((l) => {
+        setStories(l);
+        setStoryError("");
+      })
+      .catch((e) => setStoryError(`Notos の物語を読めませんでした:${message(e)}`));
+  }, [forBook]);
+  const story = stories?.find((s) => s.id === art.notos?.storyId);
+
+  const setPurpose = (purpose: ArtPurpose | undefined) =>
+    setArt((a) => ({
+      ...a,
+      purpose,
+      // 表紙は、選んだときに本の大きさにする(あとで変えられる)
+      ...(purpose === "cover" ? { aspect: "cover" as const, ...(story ? { boxes: fitCoverTexts(a.boxes, story) } : {}) } : {}),
+    }));
+
+  const setStory = (id: string) => {
+    const s = stories?.find((x) => x.id === id);
+    setArt((a) => ({
+      ...a,
+      notos: s ? { storyId: s.id, title: s.title } : undefined,
+      ...(s && a.purpose === "cover" ? { boxes: fitCoverTexts(a.boxes, s) } : {}),
+    }));
+  };
+
+  /** 表紙の題名・著者名の枠が、いまの物語と違う(枠がないときも) */
+  const coverTextsOff = art.purpose === "cover" && !!story && (["title", "author"] as const).some((r) => story[r].trim() && !boxes.some((b) => b.role === r && sameTitle(b.text ?? "", story[r])));
 
   /** 保存する(保存した作品を返す) */
   const store = async (a: Artwork): Promise<Artwork> => {
@@ -371,6 +408,54 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
           </label>
         </div>
 
+        <div className="shape-row">
+          <label className="field">
+            <span>用途</span>
+            <select disabled={locked} value={art.purpose ?? ""} onChange={(e) => setPurpose((e.target.value || undefined) as ArtPurpose | undefined)}>
+              <option value="">本用ではない</option>
+              {ART_PURPOSES.map((p) => (
+                <option key={p} value={p}>
+                  {ART_PURPOSE_LABEL[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {art.purpose && (
+            <label className="field" style={{ flex: "1 1 240px", minWidth: 0 }}>
+              <span>物語(Notos)</span>
+              <select disabled={locked || !stories} value={art.notos?.storyId ?? ""} onChange={(e) => setStory(e.target.value)}>
+                <option value="">決めない</option>
+                {art.notos && !story && <option value={art.notos.storyId}>{art.notos.title || "題名なし"}</option>}
+                {stories?.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title || "題名なし"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        {storyError && <p className="error">{storyError}</p>}
+        {art.purpose && stories && !storyError && (
+          <p className="muted small-text" style={{ marginTop: -4 }}>
+            {!stories.length ? "Notos の物語が見つかりません。" : art.notos && !story ? "この物語は、Notos に見つかりません(削除された可能性があります)。" : ""}
+            「販売に使えます」の印が付いた画像だけを、Notos で本に使えます。
+          </p>
+        )}
+        {art.purpose === "cover" && story && (
+          <div className="row" style={{ marginBottom: 8 }}>
+            {coverTextsOff && (
+              <button className="small" disabled={locked} onClick={() => setArt((a) => ({ ...a, boxes: fitCoverTexts(a.boxes, story) }))}>
+                題名と著者名の枠を物語に合わせる
+              </button>
+            )}
+            <span className="muted small-text">
+              {!story.author.trim() && !boxes.some((b) => b.role === "author") && "著者名が Notos の物語にも設定にもないので、著者名の枠は置いていません。Notos で書くと、ここで入れられます。"}
+              題名と著者名は、絵の中に描きます。文字が間違うことがあるので、できた絵を目で確かめてください。
+            </span>
+          </div>
+        )}
+
         <div className="field">
           <span>背景</span>
           <div className="row" style={{ margin: "2px 0 6px" }}>
@@ -472,7 +557,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
           </button>
           {note && <span className="muted small-text">{note}</span>}
         </div>
-        <CommercialToggle disabled={locked} />
+        <CommercialToggle disabled={locked} own={art.purpose ? { value: bookSale, onChange: setBookSale } : undefined} note={art.purpose ? "本に使う作品なので、開いたときは ON です。" : undefined} />
         <JobStatus state={job.state} />
         {error && <p className="error">{error}</p>}
         <p className="muted small-text">

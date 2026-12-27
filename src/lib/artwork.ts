@@ -1,4 +1,4 @@
-import type { Appearance, ArtBox, ArtImage, ArtText, Artwork, Background, Box1000, Character, Outfit, Settings, TimeOfDay } from "../types";
+import type { Appearance, ArtBox, ArtImage, ArtText, ArtTextRole, Artwork, Background, Box1000, Character, NotosStory, Outfit, Settings, TimeOfDay } from "../types";
 import { placeText } from "./background";
 import { APPEARANCE_KEYS, APPEARANCE_LABEL, ARTWORK_SCHEMA_VERSION, ART_SIZE } from "../types";
 import { DEFAULT_NEGATIVE, type EngineDef } from "./comfy";
@@ -74,6 +74,90 @@ export function newBox(kind: ArtBox["kind"]): ArtBox {
     action: kind === "text" ? { ja: "白い太い文字。黒い縁取り", en: "Bold white text with a dark outline", from: "白い太い文字。黒い縁取り" } : emptyText(),
   };
 }
+
+const COVER_TEXT: Record<ArtTextRole, ArtText> = {
+  title: {
+    ja: "本の表紙の題名。大きくて読みやすい、背景になじむ飾り文字",
+    en: "Book cover title in large, clearly legible decorative Japanese lettering that blends with the background",
+    from: "本の表紙の題名。大きくて読みやすい、背景になじむ飾り文字",
+  },
+  author: {
+    ja: "本の表紙の著者名。題名より小さい、読みやすい文字",
+    en: "Author name on a book cover, clearly legible Japanese lettering, smaller than the title",
+    from: "本の表紙の著者名。題名より小さい、読みやすい文字",
+  },
+};
+
+/** 題名の1行の長さの目安 */
+const TITLE_LINE = 13;
+
+/** 題名を行に分けるときの、切れ目の悪さ(小さいほど切ってよい) */
+function breakCost(before: string, after: string): number {
+  if (/[、。,.!?\uFF01\uFF1F」』)】ー〜~…ゃゅょっぁぃぅぇぉャュョッァィゥェォ]/.test(after)) return 200;
+  if (/[「『(【]/.test(before)) return 200;
+  if (/[、。,.!?\uFF01\uFF1F」』)】〜~…\s]/.test(before)) return 0;
+  if (/[「『(【\s]/.test(after)) return 0;
+  // 助詞などの、ひらがなの終わり
+  if (/\p{sc=Hiragana}/u.test(before) && !/\p{sc=Hiragana}/u.test(after)) return 6;
+  return 40;
+}
+
+/**
+ * 長い題名を行に分ける。1つの枠に長い文字を頼むと崩れるので(60文字では読めなかった)、
+ * 行ごとの枠にして頼む
+ */
+export function titleLines(title: string): string[] {
+  // 改行してあれば、その分け方のままにする
+  const own = title.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (own.length > 1) return own;
+  const c = [...title.trim()];
+  if (c.length <= TITLE_LINE + 3) return [c.join("")];
+  const max = TITLE_LINE + 3;
+  const target = c.length / Math.ceil(c.length / TITLE_LINE);
+  // best[i]:i 文字目までを行に分けたときの、いちばんよい分け方
+  const best: { cost: number; from: number }[] = [{ cost: 0, from: 0 }];
+  for (let i = 1; i <= c.length; i++) {
+    best[i] = { cost: Infinity, from: 0 };
+    for (let j = Math.max(0, i - max); j < i; j++) {
+      const cost = best[j].cost + (i - j - target) ** 2 + (i < c.length ? breakCost(c[i - 1], c[i]) : 0) + 40 * c.slice(j, i - 1).filter((x) => x === "、").length;
+      if (cost < best[i].cost) best[i] = { cost, from: j };
+    }
+  }
+  const out: string[] = [];
+  for (let i = c.length; i > 0; i = best[i].from) out.unshift(c.slice(best[i].from, i).join("").trim());
+  return out.filter(Boolean);
+}
+
+/** 題名の枠の下端(行が多いほど下) */
+const titleBottom = (title: string) => {
+  const n = titleLines(title).length;
+  return n === 1 ? 170 : Math.min(480, 40 + n * 62);
+};
+
+const coverBox = (role: ArtTextRole, text: string): Box1000 => (role === "title" ? [40, 60, titleBottom(text), 940] : [915, 250, 965, 750]);
+
+/**
+ * 表紙の題名と著者名の枠を、物語に合わせる。もうある枠は文字だけを入れ替え、位置と見た目は残す
+ * (位置を動かしていなければ、新しい題名の長さに合わせた大きさにする)。
+ * 物語に題名や著者名がなければ、その枠は足さず、もうある枠も変えない
+ */
+export function fitCoverTexts(boxes: ArtBox[], story: Pick<NotosStory, "title" | "author">): ArtBox[] {
+  let out = boxes;
+  for (const role of ["title", "author"] as const) {
+    const text = story[role].trim();
+    if (!text) continue;
+    if (out.some((b) => b.role === role)) out = out.map((b) => (b.role === role ? { ...b, text, bbox: String(b.bbox) === String(coverBox(role, b.text ?? "")) ? coverBox(role, text) : b.bbox } : b));
+    else out = [...out, { id: newId(), kind: "text", role, bbox: coverBox(role, text), action: COVER_TEXT[role], text }];
+  }
+  return out;
+}
+
+/** 題名などが同じか(行を分けるための改行や空白の違いは見ない) */
+export const sameTitle = (a: string, b: string) => a.replace(/\s/g, "") === b.replace(/\s/g, "");
+
+/** 文字の枠に描く文字の記録 */
+export const drawnTexts = (a: Artwork): NonNullable<ArtImage["texts"]> =>
+  a.boxes.filter((b) => b.kind === "text" && b.text?.trim()).map((b) => ({ role: b.role ?? "other", text: b.text!.trim() }));
 
 // ---------------------------------------------------------------- 訳す
 
@@ -677,8 +761,19 @@ export function artworkPrompt(a: Artwork, cat: ArtCatalog, engine: EngineDef, en
     return { prompt: [summary, ...lines].join("\n"), boxes, texts: parts };
   }
   const [w, h] = engine.drawSize(...ART_SIZE[a.aspect]);
-  const items = boxes.map((r) => {
+  const items = boxes.flatMap((r) => {
     const bbox = pixelBox(r.box.bbox, w, h);
+    const lines = r.box.role === "title" ? titleLines(r.box.text ?? "") : [];
+    if (lines.length > 1) {
+      const [y0, x0, y1, x1] = r.box.bbox;
+      const step = (y1 - y0) / lines.length;
+      return lines.map((text, i) => ({
+        label: "text",
+        caption: `${r.caption}. Line ${i + 1} of ${lines.length} of one title, all lines in the same lettering.`,
+        text,
+        bbox: pixelBox([Math.round(y0 + i * step), x0, Math.round(y0 + (i + 0.92) * step), x1], w, h),
+      }));
+    }
     if (r.box.kind === "text") return { label: "text", caption: `${r.caption}.`, text: (r.box.text ?? "").trim(), bbox };
     return { label: r.box.kind, caption: r.box.kind === "object" ? `${r.caption}.` : r.caption, bbox };
   });

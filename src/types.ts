@@ -344,8 +344,8 @@ export interface Background {
 // ---------------------------------------------------------------- 作品(v0.6.0 で足した)
 
 /** 作品の画像の向きと大きさ */
-export type ArtAspect = "portrait23" | "landscape" | "landscape43" | "portrait" | "portrait34" | "square";
-export const ART_ASPECTS: ArtAspect[] = ["portrait23", "portrait34", "portrait", "square", "landscape43", "landscape"];
+export type ArtAspect = "portrait23" | "landscape" | "landscape43" | "portrait" | "portrait34" | "square" | "cover";
+export const ART_ASPECTS: ArtAspect[] = ["portrait23", "portrait34", "portrait", "cover", "square", "landscape43", "landscape"];
 export const ART_ASPECT_LABEL: Record<ArtAspect, string> = {
   portrait23: "縦長 2:3",
   landscape: "横長 16:9",
@@ -353,6 +353,7 @@ export const ART_ASPECT_LABEL: Record<ArtAspect, string> = {
   portrait: "縦長 9:16",
   portrait34: "縦長 3:4",
   square: "正方形",
+  cover: "本の表紙 1:1.6",
 };
 export const ART_SIZE: Record<ArtAspect, [number, number]> = {
   portrait23: [1024, 1536],
@@ -361,7 +362,34 @@ export const ART_SIZE: Record<ArtAspect, [number, number]> = {
   portrait: [1152, 2048],
   portrait34: [1536, 2048],
   square: [1536, 1536],
+  // Kindle(KDP)が表紙にすすめる大きさ
+  cover: [1600, 2560],
 };
+
+/** Notos の本での用途。ないときは本用ではない(Pixiv や X などに載せる絵) */
+export type ArtPurpose = "cover" | "frontispiece" | "cast" | "map" | "chapter" | "illustration" | "promo" | "other";
+export const ART_PURPOSES: ArtPurpose[] = ["cover", "frontispiece", "cast", "map", "chapter", "illustration", "promo", "other"];
+export const ART_PURPOSE_LABEL: Record<ArtPurpose, string> = {
+  cover: "表紙",
+  frontispiece: "カラー口絵",
+  cast: "登場人物紹介",
+  map: "地図",
+  chapter: "章扉",
+  illustration: "挿絵",
+  promo: "宣伝用",
+  other: "その他(本用)",
+};
+
+/** Notos の物語(読むだけで、変えない) */
+export interface NotosStory {
+  id: string;
+  title: string;
+  author: string;
+  updatedAt: string;
+}
+
+/** 文字の枠の役割。Notos が、物語の題名・著者名と違っていないかを確かめるのに使う */
+export type ArtTextRole = "title" | "author";
 
 /** 日本語で書き、英語に訳して使う文。from は en を訳したときの ja(日本語を直したかを見分ける) */
 export interface ArtText {
@@ -397,6 +425,8 @@ export interface ArtBox {
   action: ArtText;
   /** 文字の枠に描く文字 */
   text?: string;
+  /** 文字の枠が、本の題名か著者名のとき。v0.9.0 で足した */
+  role?: ArtTextRole;
 }
 
 /** 作品で作った画像 */
@@ -419,6 +449,8 @@ export interface ArtImage {
   enhanced?: string;
   /** 販売に使えるか */
   commercial?: Commercial;
+  /** 描くように頼んだ文字(絵の中に正しく描けたかは、分からない)。枠はあとで直せるので、画像ごとに残す。v0.9.0 で足した */
+  texts?: { role: ArtTextRole | "other"; text: string }[];
 }
 
 export const ARTWORK_SCHEMA_VERSION = 1;
@@ -449,6 +481,10 @@ export interface Artwork {
   images: ArtImage[];
   /** 元にした作品(「複製」で作ったとき) */
   basedOn?: string;
+  /** Notos の本での用途。ないときは本用ではない。v0.9.0 で足した */
+  purpose?: ArtPurpose;
+  /** Notos の物語(title は選んだときの題名)。v0.9.0 で足した */
+  notos?: { storyId: string; title: string };
 }
 
 /** 表情の1つ(ja は画面に出す名前、en は生成に使う説明) */

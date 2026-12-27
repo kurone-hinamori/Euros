@@ -1,5 +1,5 @@
 import { call as invoke, readLibraryFile, writeLibraryFile } from "./platform";
-import type { Appearance, Artwork, Background, Character, CharacterSummary, Equipment, Outfit, Settings } from "../types";
+import type { Appearance, Artwork, Background, Character, CharacterSummary, Equipment, NotosStory, Outfit, Settings } from "../types";
 import { APPEARANCE_KEYS, CHARACTER_SCHEMA_VERSION, DEFAULT_SETTINGS } from "../types";
 import { normalizeFigure, withEquipmentShape } from "./figure";
 
@@ -52,6 +52,8 @@ export const saveBackground = (background: Background) => invoke<void>("save_bac
 /** ライブラリの .trash に移す */
 export const deleteBackground = (id: string) => invoke<void>("delete_background", { id });
 
+/** Notos の物語の一覧(新しい順)。Notos を使っていなければ空 */
+export const listStories = () => invoke<NotosStory[]>("list_stories");
 export const listArtworks = () => invoke<Artwork[]>("list_artworks");
 export const saveArtwork = (artwork: Artwork) => invoke<void>("save_artwork", { artwork });
 /** ライブラリの .trash に移す */

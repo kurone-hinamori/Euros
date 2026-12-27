@@ -404,7 +404,7 @@ Euros 0.6 から、登録したキャラクター・衣装・背景を組み合�
 |---|---|
 | `schemaVersion` / `app` / `id` / `createdAt` / `updatedAt` | キャラクターと同じ |
 | `title` | 作品のタイトル |
-| `aspect` | 画像の向き。`portrait23`(1024×1536。新しく作るときの既定)/ `landscape`(2048×1152)/ `landscape43`(2048×1536)/ `portrait`(1152×2048)/ `portrait34`(1536×2048)/ `square`(1536×1536) |
+| `aspect` | 画像の向き。`portrait23`(1024×1536。新しく作るときの既定)/ `landscape`(2048×1152)/ `landscape43`(2048×1536)/ `portrait`(1152×2048)/ `portrait34`(1536×2048)/ `square`(1536×1536)/ `cover`(本の表紙。1600×2560。Euros 0.9 から) |
 | `nsfw` | NSFW。false なら一般向けにする(否定のプロンプトに nsfw, nude, explicit を足し、訳すときに表現を和らげる)。人物が全員、18歳以上と分かるときだけ true にできる |
 | `enhance` | MOSS-Image のエンハンサーで、場面・背景の説明を詳しくする |
 | `style` | 画風(英語) |
@@ -413,6 +413,8 @@ Euros 0.6 から、登録したキャラクター・衣装・背景を組み合�
 | `boxes` | 枠の配列(後ろほど手前に描く)。下の ArtBox |
 | `images` | 作った画像の記録(新しい順)。下の ArtImage |
 | `basedOn` | 複製の元にした作品の id。省略できます |
+| `purpose` | Notos の本での用途。`cover`(表紙)/ `frontispiece`(カラー口絵)/ `cast`(登場人物紹介)/ `map`(地図)/ `chapter`(章扉)/ `illustration`(挿絵)/ `promo`(宣伝用)/ `other`(そのほかの本用)。ないときは本用ではない。Euros 0.9 から |
+| `notos` | Notos の物語。`{ storyId, title }`(`title` は選んだときの題名)。省略できます。Euros 0.9 から |
 
 ArtText は `{ "ja": 日本語, "en": 生成に使う英語, "from": en を訳したときの ja }` です。
 
@@ -427,6 +429,7 @@ ArtBox:
 | `outfit` | 人物の枠の衣装:`id`(登録した衣装)と `name` か、`text`(ArtText)。ないときはキャラクターの衣装のまま |
 | `action` | ArtText。人物はしていること・ポーズ・表情、物は描く物、文字は文字の見た目 |
 | `text` | 文字の枠に描く文字 |
+| `role` | 文字の枠の役割。`title`(本の題名)/ `author`(著者名)。ないときは、ほかの文字。Euros 0.9 から |
 
 ArtImage:
 
@@ -439,5 +442,13 @@ ArtImage:
 | `nsfw` | 描いたときの NSFW |
 | `enhanced` | エンハンサーが書き直した全体の説明(使ったときだけ) |
 | `commercial` | この画像を販売に使えるかの印(「販売に使えるかの印」)。Euros 0.8 から。ないこともある |
+| `texts` | 描くように頼んだ文字。`{ role, text }` の配列で、`role` は `title` / `author` / `other`。文字の枠がなければ空の配列。Euros 0.9 から。前の画像にはない |
+
+### Notos の本で使うとき
+
+- `purpose` があり、`images[].commercial.ok` が `true` の画像だけを使ってください。用途はあとから変えられるので、大きさは画像ごとの `width` / `height` を見てください。
+- 題名や著者名が物語と合っているかは、`boxes` ではなく `images[].texts` で確かめてください。`boxes` は、描いたあとに変えられます。題名を行に分けるための改行が入ることがあるので、空白と改行を除いて比べてください。
+- `texts` は、描くように頼んだ文字です。絵の中の文字は間違うことがあるので、人の目で確かめる必要があります。
+- Euros は、Notos の `%APPDATA%\io.github.kurone-hinamori.notos\stories\<id>.json` から `id`・`title`・`author`・`updatedAt` だけを読みます。物語の `author` が空なら、Notos の設定(`stories` の1つ上の `settings.json`) の `author` を使います。どちらも書き換えません。
 
 キャラクターは、描くときの `appearance`(英語)を枠の説明に入れて描きます(装備品は入れません)。作品にはキャラクターや衣装の id だけが残るので、あとでキャラクターを直すと、次に描く絵から変わります。

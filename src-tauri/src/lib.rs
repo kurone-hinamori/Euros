@@ -304,6 +304,40 @@ fn list_artworks(app: AppHandle) -> Result<Vec<Value>, String> {
     list_entries_in(&library_dir(&app)?, "artworks", "artwork.json")
 }
 
+/// Notos の物語の一覧(id・題名・著者名・更新日時だけ。新しい順)。Notos のデータは読むだけで、変えない
+#[tauri::command]
+fn list_stories(app: AppHandle) -> Result<Vec<Value>, String> {
+    Ok(stories_in(&app.path().data_dir().map_err(err)?.join("io.github.kurone-hinamori.notos")))
+}
+
+fn stories_in(notos: &Path) -> Vec<Value> {
+    // Notos を使っていなければ、フォルダーがない
+    let Ok(entries) = fs::read_dir(notos.join("stories")) else {
+        return Vec::new();
+    };
+    // 物語に著者名がなければ、Notos の設定の著者名を使う(Notos の本と同じ決まり)
+    let default_author = fs::read_to_string(notos.join("settings.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("author").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default();
+    let mut out: Vec<Value> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        // 読めないファイルは飛ばす
+        .filter_map(|p| serde_json::from_str::<Value>(&fs::read_to_string(p).ok()?).ok())
+        .filter_map(|v| {
+            let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+            let id = v.get("id").and_then(Value::as_str).filter(|s| !s.is_empty())?;
+            let author = Some(text("author")).filter(|a| !a.trim().is_empty()).unwrap_or_else(|| default_author.clone());
+            Some(json!({ "id": id, "title": text("title"), "author": author, "updatedAt": text("updatedAt") }))
+        })
+        .collect();
+    out.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));
+    out
+}
+
 #[tauri::command]
 fn save_artwork(app: AppHandle, artwork: Value) -> Result<(), String> {
     save_entry(&app, "artworks", "artwork.json", &artwork)
@@ -598,6 +632,7 @@ pub(crate) fn web_invoke(app: &AppHandle, cmd: &str, args: Value) -> Result<Valu
         "save_background" => done(save_background(a, value("background")?)),
         "delete_background" => done(delete_background(a, text("id")?)),
         "list_artworks" => list(list_artworks(a)),
+        "list_stories" => list(list_stories(a)),
         "save_artwork" => done(save_artwork(a, value("artwork")?)),
         "delete_artwork" => done(delete_artwork(a, text("id")?)),
         _ => Err("この操作は PC の Euros で行ってください".into()),
@@ -650,6 +685,7 @@ pub fn run() {
             save_background,
             delete_background,
             list_artworks,
+            list_stories,
             save_artwork,
             delete_artwork,
             export_image
@@ -783,6 +819,30 @@ mod tests {
         zip.finish().unwrap();
         assert!(import_into(&lib, &file3, None, None).is_ok());
         assert!(import_into(&lib, &lib.join("missing.euros"), None, None).is_err());
+    }
+
+    #[test]
+    fn lists_notos_stories() {
+        let notos = temp("notos");
+        let dir = notos.join("stories");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.json"), json!({ "id": "a", "title": "古い話", "author": "作者", "updatedAt": "2026-01-01", "episodes": [1] }).to_string()).unwrap();
+        fs::write(dir.join("b.json"), json!({ "id": "b", "title": "新しい話", "updatedAt": "2026-02-01" }).to_string()).unwrap();
+        fs::write(dir.join("broken.json"), "{").unwrap();
+        fs::write(dir.join("noid.json"), "{}").unwrap();
+        fs::write(dir.join("a.txt"), "x").unwrap();
+        assert_eq!(
+            stories_in(&notos),
+            vec![
+                json!({ "id": "b", "title": "新しい話", "author": "", "updatedAt": "2026-02-01" }),
+                json!({ "id": "a", "title": "古い話", "author": "作者", "updatedAt": "2026-01-01" }),
+            ]
+        );
+        // 著者名のない物語だけ、設定の著者名になる
+        fs::write(notos.join("settings.json"), json!({ "author": "筆名" }).to_string()).unwrap();
+        let authors: Vec<Value> = stories_in(&notos).iter().map(|s| s["author"].clone()).collect();
+        assert_eq!(authors, vec![json!("筆名"), json!("作者")]);
+        assert!(stories_in(&notos.join("none")).is_empty());
     }
 
     #[test]
