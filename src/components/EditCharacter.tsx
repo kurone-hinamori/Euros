@@ -345,7 +345,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       const useFrame = !!frame && !withBase && used !== "redraw" && canFrame(def, { references: extra, layout });
       // 下絵の上に描いたシートの一部を描き直すときは、枠の内側だけを、下絵の上に描くときの指示で描く
       const inFrame = used === "redraw" && canFrame(def, { references: extra, layout }) ? framedRedraw(base, ch.revisions, sh, boxes) : undefined;
-      const prompt = sheetPrompt({ frame: useFrame || !!inFrame, style, appearance: a, sheet: sh, references: extra, layout, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh), base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
+      const prompt = sheetPrompt({ frame: useFrame || !!inFrame, wide: inFrame?.wide, style, appearance: a, sheet: sh, references: extra, layout, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh), base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
       const negative = def.negative ? sheetNegative(sh, layout, adult, style) : "";
       const refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
       const baseImage = { name: `${ch.id}-${base.id}.png`, bytes: baseBytes };
