@@ -29,13 +29,34 @@ export const MAX_DETAILS = 4;
 
 export const DEFAULT_SHEET: SheetOptions = { expressions: DEFAULT_EXPRESSIONS, notHuman: false, details: [] };
 
+/**
+ * ライトノベル風。「日本のアニメのイラスト」とだけ書くと、鼻筋や唇を描き込んだ写実寄りの顔になりやすかったので、目・鼻・口の描き方まで書く。
+ * 「light novel」とは書かない。表紙のように、同じ人物が後ろに大きく重なったり、勝手な文字が入ったりしやすくなる(40枚中4枚。書かなければ、ほかの画風と同じ1枚)
+ */
+const LN_BASE = "Modern Japanese anime illustration";
+const LN_FACE = "large expressive eyes, tiny simplified nose and small mouth";
+const LN_PAINT = "delicate thin line art, glossy hair highlights, soft cel shading, bright clean colors";
+
 /** 画風。先頭が、各画面で新しく作るときの既定 */
 export const STYLE_PRESETS: { label: string; en: string }[] = [
+  { label: "ライトノベル風", en: `${LN_BASE}, ${LN_FACE}, ${LN_PAINT}` },
   { label: "アニメ(柔らかい塗り)", en: "Japanese anime illustration style, clean line art, soft gradient shading, gentle lighting" },
   { label: "アニメ(セル塗り)", en: "Japanese anime style, clean thin line art, flat cel shading, soft natural colors" },
   { label: "セミリアル", en: "semi-realistic digital painting, detailed rendering, soft studio lighting" },
   { label: "デフォルメ", en: "cute chibi style with big head and small body, simple clean line art, flat colors" },
 ];
+
+export const isLightNovel = (style: string) => style.includes(LN_FACE) || /light novel/i.test(style);
+
+/** 顔の描き方(大きな目、小さな鼻)を除いた画風 */
+export const styleWithoutFace = (style: string) => style.replace(`${LN_FACE}, `, "");
+
+/** 人を描かない画像の画風。顔や髪の描き方が入っていると、人が描かれることがある */
+export const styleForThings = (style: string) => styleWithoutFace(style).replace("glossy hair highlights, ", "");
+
+/** 画風に合わせて避けるもの(人を描く画像だけ) */
+export const styleNegative = (style: string) =>
+  isLightNovel(style) ? "western cartoon, american comic style, western animation, realistic, semi-realistic, 3d, thick lips, detailed nose" : "";
 
 const EN_LABEL: Record<AppearanceKey, string> = {
   hair: "Hair",
@@ -401,7 +422,7 @@ function sheetPrompt1(input: SheetInput, engine: EngineDef): string {
   if (engine.id === "moss" && input.base) return mossEditPrompt1(input);
   const summary = [
     referenceLead(input.references, engine, input.base),
-    trimDot(input.style) ? `${trimDot(input.style)}.` : "",
+    trimDot(input.style) ? `${trimDot(input.sheet.notHuman ? styleWithoutFace(input.style) : input.style)}.` : "",
     frame,
     `Character: ${appearanceText(a)}`,
     "Consistent design, colors and proportions in every view. Clean separation between sections with white space. No text, no labels, no captions, no borders.",
@@ -716,7 +737,7 @@ function sheetPrompt2(given: SheetInput, engine: EngineDef): string {
   const { lines, exps, details } = layout2Text(input);
   const summary = [
     referenceLead(input.references, engine, input.base),
-    trimDot(input.style) ? `${trimDot(input.style)}.` : "",
+    trimDot(input.style) ? `${trimDot(input.sheet.notHuman ? styleWithoutFace(input.style) : input.style)}.` : "",
     `Character design reference sheet on a plain white background, showing ${who}, divided into clearly separated sections.`,
     ...lines,
     `Character: ${input.adult ? `${input.adult}. ` : ""}${appearanceText(a)}`,
@@ -768,8 +789,8 @@ export function textChanges(before: string[] | undefined, after: string[] | unde
 }
 
 /** シートの否定のプロンプト。構成 2 は文字を描かせるので、文字を消す語は入れない */
-export function sheetNegative(sheet: SheetOptions, layout: SheetLayout = SHEET_LAYOUT, adult = ""): string {
-  return [DEFAULT_NEGATIVE, adult ? "child, childlike face, childlike body, toddler" : "", layout === 1 ? "text, letters, labels, captions" : "", sheet.notHuman ? "person, human, girl, boy, hands, holding" : ""].filter(Boolean).join(", ");
+export function sheetNegative(sheet: SheetOptions, layout: SheetLayout = SHEET_LAYOUT, adult = "", style = ""): string {
+  return [DEFAULT_NEGATIVE, sheet.notHuman ? "" : styleNegative(style), adult ? "child, childlike face, childlike body, toddler" : "", layout === 1 ? "text, letters, labels, captions" : "", sheet.notHuman ? "person, human, girl, boy, hands, holding" : ""].filter(Boolean).join(", ");
 }
 
 // ---------------------------------------------------------------- 衣装だけの画像
@@ -797,7 +818,7 @@ export function outfitImagePrompt(o: Pick<Appearance, "outfit" | "accessories">,
   const outfit = trimDot(o.outfit.en);
   const acc = trimDot(o.accessories.en);
   const summary = [
-    trimDot(style) ? `${trimDot(style)}.` : "",
+    trimDot(style) ? `${trimDot(styleForThings(style))}.` : "",
     `Costume design reference sheet on a plain white background: one outfit shown three times side by side at the same scale — front view, ${OUTFIT_SIDE}, back view — ${INVISIBLE_WEARER}.`,
     outfit ? `Outfit: ${outfit}.` : "",
     acc ? `Worn accessories, drawn in place where they are worn on the invisible body: ${acc}.` : "",
@@ -833,7 +854,7 @@ export function equipmentImagePrompt(description: string, style: string, engine:
   // MOSS-Image でも JSON レイアウトは使わない。大きな枠を1つ渡すと、同じ剣を横に何本も並べて埋めた
   return [
     lead,
-    trimDot(style) ? `${trimDot(style)}.` : "",
+    trimDot(style) ? `${trimDot(styleForThings(style))}.` : "",
     `Item design reference on a plain white background showing only the following handheld equipment, nobody holding it: ${item}.`,
     "Draw each described item exactly once (one sword means a single sword, not a row of copies). Front view, drawn whole and uncropped, large and centered with white space around it. No person, no hands, no body, no text, no labels, no borders.",
   ]

@@ -216,7 +216,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
         const adult = adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height, a.body);
         const useFrame = !!frame && canFrame(def, { references: used, layout: SHEET_LAYOUT });
         const prompt = sheetPrompt({ frame: useFrame, style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh) }, def);
-        const negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT, adult) : "";
+        const negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT, adult, style) : "";
         const seed = randomSeed();
         return {
           prompt,

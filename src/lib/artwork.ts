@@ -4,7 +4,7 @@ import { APPEARANCE_KEYS, APPEARANCE_LABEL, ARTWORK_SCHEMA_VERSION, ART_SIZE } f
 import { DEFAULT_NEGATIVE, type EngineDef } from "./comfy";
 import { chatJson } from "./ollama";
 import { wearOutfit } from "./outfits";
-import { STYLE_PRESETS, appearanceText } from "./sheet";
+import { STYLE_PRESETS, appearanceText, isLightNovel, styleForThings, styleNegative, styleWithoutFace } from "./sheet";
 import { listBackgrounds, listOutfits, loadCharacter, newId } from "./storage";
 
 // 作品:この背景で、このキャラが、この衣装で、こんなことをしている、を枠(BBOX)で組み立てて描く。
@@ -506,11 +506,24 @@ function personWord(c: Character | undefined): string {
   return `a ${age > 0 ? `${age}-year-old ` : ""}${noun}`;
 }
 
-/** 文章で書いた人物の呼び方(年齢の欄に数字があれば、それも書く) */
-function textPerson(src: ArtBox["character"]): string {
+/**
+ * 描くときの画風。人のいない作品では、顔や髪の描き方を除く。
+ * NSFW が ON のときは、大人がはっきり大人に見えるように、目を大きく鼻を小さくする指定を使わない
+ */
+function drawStyle(a: Artwork): string {
+  if (!a.boxes.some((b) => b.kind === "character")) return styleForThings(a.style);
+  return a.nsfw ? styleWithoutFace(a.style) : a.style;
+}
+
+/**
+ * 文章で書いた人物の呼び方(年齢の欄に数字があれば、それも書く)。
+ * ライトノベル風では大人が若く描かれやすいので、18歳以上とはっきり分かれば、大人の顔と体つきだと伝える
+ */
+function textPerson(src: ArtBox["character"], style: string): string {
   const text = trimDot(src?.text?.en ?? "") || "a person";
   const age = promptAge(src?.age ?? "");
-  return age > 0 ? `${text} (${age} years old)` : text;
+  const adult = isLightNovel(style) && isAdultAge(src?.age ?? "") ? ", mature adult face and adult body proportions, about 7 heads tall" : "";
+  return age > 0 ? `${text} (${age} years old${adult})` : text;
 }
 
 /**
@@ -654,7 +667,7 @@ function resolveCharacter(b: ArtBox, cat: ArtCatalog, style = "", standing = fal
     name = c.profile.name || "名前のないキャラクター";
   } else if (src.text?.en.trim()) {
     name = src.text.ja.trim().slice(0, 16) || "文章の人物";
-    who = textPerson(src);
+    who = textPerson(src, style);
   } else {
     return { appearance: "", who, name: "(人物なし)", problem: "人物を選ぶか、外見を書いてください" };
   }
@@ -709,11 +722,11 @@ export function enhancerInput(a: Artwork, cat: ArtCatalog): string {
     .filter((r) => r.box.kind === "character")
     .map((r) => {
       const c = r.box.character?.id ? cat.characters[r.box.character.id] : undefined;
-      const person = c ? personWord(c) : textPerson(r.box.character);
+      const person = c ? personWord(c) : textPerson(r.box.character, a.style);
       return `${person}${trimDot(r.box.action.en) ? ` ${trimDot(r.box.action.en)}` : ""} (${placeOf(r.box.bbox).replace(/^placed /, "")})`;
     });
   return [
-    trimDot(a.style) ? `${trimDot(a.style)}.` : "",
+    trimDot(a.style) ? `${trimDot(drawStyle(a))}.` : "",
     trimDot(a.scene.en) ? `${trimDot(a.scene.en)}.` : "",
     bg ? `Background: ${bg}.` : "",
     who.length ? `People: ${who.join("; ")}.` : "",
@@ -744,7 +757,7 @@ export function artworkPrompt(a: Artwork, cat: ArtCatalog, engine: EngineDef, en
     enhanced?.trim()
       ? [enhanced.trim(), ...rules]
       : [
-          trimDot(a.style) ? `${trimDot(a.style)}.` : "",
+          trimDot(a.style) ? `${trimDot(drawStyle(a))}.` : "",
           `A single finished illustration${trimDot(a.scene.en) ? `: ${trimDot(a.scene.en)}` : ""}.`,
           bg ? `Background: ${bg}.` : "",
           ...rules,
@@ -784,6 +797,7 @@ export function artworkPrompt(a: Artwork, cat: ArtCatalog, engine: EngineDef, en
 export const artworkNegative = (a: Artwork) =>
   [
     a.nsfw ? DEFAULT_NEGATIVE.replace(/^nsfw,\s*/, "") : `nsfw, nude, explicit, ${DEFAULT_NEGATIVE.replace(/^nsfw,\s*/, "")}`,
+    a.boxes.some((b) => b.kind === "character") ? styleNegative(a.style) : "",
     "character sheet, reference sheet, multiple views, split screen, panels",
     a.boxes.some((b) => b.kind === "text") ? "" : "text, letters",
   ]

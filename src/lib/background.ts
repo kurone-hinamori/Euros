@@ -4,6 +4,7 @@ import { DEFAULT_NEGATIVE, type EngineDef } from "./comfy";
 import { chatJson } from "./ollama";
 import { newId, saveBackground, saveFile } from "./storage";
 import { markOfImage } from "./commercial";
+import { styleForThings } from "./sheet";
 
 // 登録した背景。キャラクターと組み合わせて使い回せるよう、人のいない場所だけの絵にする。
 
@@ -72,7 +73,7 @@ export function backgroundPrompt(input: { description: string; category: Backgro
     : "";
   return [
     lead,
-    trimDot(input.style) ? `${trimDot(input.style)}.` : "",
+    trimDot(input.style) ? `${trimDot(styleForThings(input.style))}.` : "",
     `Background art, ${CATEGORY_EN[input.category]}: ${trimDot(input.description)}.`,
     TIME_EN[input.timeOfDay] ? `${TIME_EN[input.timeOfDay]}.` : "",
     "Detailed environment only, with depth and a clear perspective, as a backdrop for characters to be placed in front of later. Empty of people: no person, no character, no animals in the foreground. No text, no signs with readable letters, no borders, no frame.",
