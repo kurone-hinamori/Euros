@@ -8,7 +8,7 @@ import { type EditStep, liveSummaries, supersededRefs, usableSavedRefs } from ".
 import { type EquipMode, equip, equipSummaryEn, equipmentReference } from "../lib/equipment";
 import { applyInstruction, translateFields, translateSheetItems } from "../lib/prompts";
 import { adultText, bodyWearOk } from "../lib/artwork";
-import { canFrame, detailChanges, expressionChanges, profileLines, sheetNegative, sheetPrompt, sheetRegions, textChanges } from "../lib/sheet";
+import { canFrame, detailChanges, expressionChanges, framedRedraw, profileLines, sheetNegative, sheetPrompt, sheetRegions, textChanges } from "../lib/sheet";
 import { sheetFrameRequest } from "../lib/sheetFrame";
 import { figureText, normalizeFigure } from "../lib/figure";
 import { loadCharacter, loadFile, saveCharacter } from "../lib/storage";
@@ -335,7 +335,9 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
       const layout: SheetLayout = used === "reference" || used === "redraw" ? baseLayout : SHEET_LAYOUT;
       const adult = layout === 2 ? adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height, a.body) : "";
       const useFrame = !!frame && !withBase && used !== "redraw" && canFrame(def, { references: extra, layout });
-      const prompt = sheetPrompt({ frame: useFrame, style, appearance: a, sheet: sh, references: extra, layout, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh), base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
+      // 下絵の上に描いたシートの一部を描き直すときは、枠の内側だけを、下絵の上に描くときの指示で描く
+      const inFrame = used === "redraw" && canFrame(def, { references: extra, layout }) ? framedRedraw(base, ch.revisions, sh, boxes) : undefined;
+      const prompt = sheetPrompt({ frame: useFrame || !!inFrame, style, appearance: a, sheet: sh, references: extra, layout, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh), base: withBase ? { changes: changesEn, keys: changedFromBase } : undefined }, def);
       const negative = def.negative ? sheetNegative(sh, layout, adult) : "";
       const refIds = [...(withBase ? [`sheet:${base.id}`] : []), ...extra.map((x) => x.id)];
       const baseImage = { name: `${ch.id}-${base.id}.png`, bytes: baseBytes };
@@ -346,7 +348,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         height,
         seed,
         references: [...(withBase ? [baseImage] : []), ...extra.map((x) => ({ name: x.name, bytes: x.bytes }))],
-        redraw: used === "redraw" ? { ...baseImage, boxes } : useFrame ? frame : undefined,
+        redraw: used === "redraw" ? { ...baseImage, boxes, ...inFrame } : useFrame ? frame : undefined,
         meta: { used, prompt, negative, seed, refIds, layout },
       };
     }, (r, i) => {

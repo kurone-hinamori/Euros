@@ -461,7 +461,7 @@ function layout2Text(input: SheetInput): { lines: string[]; exps: string[]; deta
     text.length && input.frame ? "Bottom left: a small ruled two-column profile table in Japanese, already filled in. Thin gray lines separate the sections." : "",
     text.length && !input.frame ? `Bottom left: a profile text block in clean black Japanese text on white, left-aligned, one item per line, written exactly as follows:\n${text.join("\n")}` : "",
     // いまのシートを参照して直すときは、そのシートの向きのまま描かせる
-    `${details.length ? "Top center" : "Top right"}: exactly three full-body standing figures, one per view, side by side at the same scale and height — front view${input.frame ? " facing the viewer" : ""}, ${input.base ? "side view" : SIDE_VIEW}, back view.`,
+    `${details.length ? "Top center" : "Top right"}: exactly three full-body standing figures, one per view, side by side at the same scale and height — ${input.frame ? FRAMED_VIEWS : `front view, ${input.base ? "side view" : SIDE_VIEW}, back view`}.`,
     exps.length
       ? `${details.length ? "Below the standing figures" : "Bottom right"}: a grid of exactly ${exps.length} head-and-shoulders close-ups of the same face, each with a different expression, ${expressionLayout(exps)}.`
       : "",
@@ -551,7 +551,18 @@ const DETAIL_H = 320;
 /** 顔の枠の幅(高さとの比)の上限。横に空きがあると、そこに立ち姿が1人増えた */
 const FACE_CELL = 0.95;
 const VIEW_TITLES = ["正面", "側面", "背面"];
-const FRAMED_FRONT = "full-body front view, the face and body turned straight toward the viewer, both eyes visible, standing straight, arms relaxed";
+/**
+ * 立ち姿の3人の並び(下絵の上に描くとき)。順番に名前を挙げるだけでは、正面の枠に側面を描いたり、
+ * 正面と側面が入れ替わったりしたので、左・中・右のどれがどの向きかを書く
+ */
+const FRAMED_VIEWS =
+  "the LEFT figure is the front view (face and body toward the viewer, both eyes visible), the MIDDLE figure is the side view in strict profile, the RIGHT figure is the back view";
+/** 立ち姿の枠ごとの向き(下絵の上に描くとき)。頭身や体型の説明の後、最後に書く。先に書くと、広がった服の人物の正面が横向きになった */
+const FRAMED_VIEW = [
+  "The character standing, seen straight from the front, facing the viewer: symmetrical front view with both eyes visible. Full body.",
+  "The character standing, seen from the side: strict profile facing left. Full body.",
+  "The character standing, seen from behind: back view. Full body.",
+];
 
 /** タイトルの帯を除いた、絵を描く所 */
 const underTitle = ([y0, x0, y1, x1]: Box1000): Box1000 => [y0 + FRAME_TITLE_H, x0, y1, x1];
@@ -626,6 +637,59 @@ export function sheetFrame(sheet: SheetOptions, text: string[]): SheetFrame {
   };
 }
 
+/** 範囲がマスの縦や横のこの割合より広くかかっていれば、マスいっぱいに広げる(区画のボタンは、マスより少しずれている) */
+const SNAP = 0.8;
+/** マスの一部だけを描き直すときに、枠線から空ける幅(境目をぼかすので、枠線まで薄くなる) */
+const REDRAW_INSET = 8;
+
+/**
+ * 下絵の上に描いたシートの一部を描き直すとき、範囲を枠の内側にそろえる(枠線とタイトルを消さないように)。
+ * 下絵のないシート、表情や細部の数を変えたとき、表のように枠の外を選んだときは undefined(選んだ範囲をそのまま描き直す)。
+ * sharp は、境目をぼかさずに重ねてよいか(どの範囲もマスいっぱいのとき)
+ */
+export function framedRedraw(rev: Revision, revisions: Revision[], sheet: SheetOptions, boxes: Box1000[]): { boxes: Box1000[]; sharp: boolean } | undefined {
+  let src: Revision | undefined = rev;
+  for (let i = 0; src?.method === "redraw" && i < revisions.length; i++) {
+    const parent: string | undefined = src.parentId;
+    src = revisions.find((r) => r.id === parent);
+  }
+  const nExp = sheet.expressions.filter((e) => trimDot(e.en)).length;
+  if (!src || !nExp || src.layout !== 2 || src.engine !== "moss" || !src.prompt.startsWith("{")) return undefined;
+  // 描いたときの表情と細部の位置が、下絵の位置と同じか
+  const at = frameLayout(nExp, usedDetails(sheet).length);
+  const [w, h] = engineOf("moss").drawSize(...SHEET_SIZE);
+  try {
+    const items = (JSON.parse(src.prompt) as { items: { label: string; bbox: number[] }[] }).items;
+    const drawn = [...items.filter((x) => x.label === "character").slice(4), ...items.filter((x) => x.label === "object")].map((x) => x.bbox);
+    if (JSON.stringify(drawn) !== JSON.stringify([...at.exp, ...at.detail].map((b) => pixelBox(b, w, h)))) return undefined;
+  } catch {
+    return undefined;
+  }
+  const cells = sheetFrame(sheet, []).boxes;
+  const out: { box: Box1000; full: boolean }[] = [];
+  for (const [y0, x0, y1, x1] of boxes) {
+    const before = out.length;
+    for (const [cy0, cx0, cy1, cx1] of cells) {
+      const [dy, dx] = [Math.min(y1, cy1) - Math.max(y0, cy0), Math.min(x1, cx1) - Math.max(x0, cx0)];
+      // 隣のマスに少しかかっただけなら、描き直さない
+      if (dy < 12 || dx < 12) continue;
+      const [tall, wide] = [dy >= (cy1 - cy0) * SNAP, dx >= (cx1 - cx0) * SNAP];
+      out.push({ box: [tall ? cy0 : Math.max(y0, cy0), wide ? cx0 : Math.max(x0, cx0), tall ? cy1 : Math.min(y1, cy1), wide ? cx1 : Math.min(x1, cx1)], full: tall && wide });
+    }
+    if (out.length === before) return undefined;
+  }
+  const sharp = out.every((o) => o.full);
+  if (sharp) return { boxes: out.map((o) => o.box), sharp };
+  const inner = cells.map(([y0, x0, y1, x1]): Box1000 => [y0 + REDRAW_INSET, x0 + REDRAW_INSET, y1 - REDRAW_INSET, x1 - REDRAW_INSET]);
+  return {
+    boxes: out.map(({ box: [y0, x0, y1, x1] }): Box1000 => {
+      const [a, b, c, d] = inner.find(([cy0, cx0, cy1, cx1]) => y0 < cy1 && y1 > cy0 && x0 < cx1 && x1 > cx0) ?? [0, 0, 1000, 1000];
+      return [Math.max(y0, a), Math.max(x0, b), Math.min(y1, c), Math.min(x1, d)];
+    }),
+    sharp,
+  };
+}
+
 /** 衣装の説明がないときに着せる服(書かないと、裸で描かれた) */
 const PLAIN_CLOTHES = { ja: "", en: "plain light gray short-sleeved T-shirt and plain knee-length shorts, fully clothed in every view" };
 
@@ -680,8 +744,7 @@ function sheetPrompt2(given: SheetInput, engine: EngineDef): string {
     // 文字の枠。「」で囲むと、かぎかっこまで描かれた
     ...(text.length && input.frame ? [item(sheetFrame(sheet, text).table.box, "Ruled two-column profile table in Japanese, already filled in.", "text")] : []),
     ...(text.length && !input.frame ? [item(boxes.text, `Black Japanese text on white, left-aligned, one item per line, exactly: ${text.join(" / ")}`, "text")] : []),
-    // 枠を分けると、髪の長い人物の正面が横向きになることがあった。顔と体の向きまで書く
-    ...L2.views.map((v, i) => item(narrow ? narrowBox(boxes.views[i], NARROW_VIEW) : boxes.views[i], `One single figure of ${standing}, ${input.frame && i === 0 ? FRAMED_FRONT : v.en}.${build}`)),
+    ...L2.views.map((v, i) => item(narrow ? narrowBox(boxes.views[i], NARROW_VIEW) : boxes.views[i], input.frame ? `${figure ? `The figure is ${figure}. ` : ""}${build.trim()} ${FRAMED_VIEW[i]}`.replace(/ +/g, " ").trim() : `One single figure of ${standing}, ${v.en}.${build}`)),
     ...boxes.exp.map((box, i) => item(box, `One single head-and-shoulders close-up of the same character with this expression only: ${exps[i]}.`)),
     ...boxes.detail.map((box, i) => input.frame ? item(box, `${trimDot(details[i].en)}. No text.`, "object") : item(box, `${trimDot(details[i].en)}, with the short Japanese caption ${details[i].ja.trim()} written below it.`, "object")),
   ];
