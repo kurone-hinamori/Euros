@@ -1,3 +1,4 @@
+import type { ZoomGroup } from "./SheetViewer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type JobState, MAX_COUNT, madeText } from "../lib/useImageJob";
 
@@ -48,6 +49,18 @@ export function useMadeImages() {
     setMade((list) => [...list, m]);
   }, []);
   return { made, add };
+}
+
+type MadeStripProps = Parameters<typeof MadeStrip>[0];
+
+/** 作った画像の一覧と同じ並びを、大きく表示したまま切り替えられるようにする */
+export function madeGroup({ made, active, original, onPick }: MadeStripProps): ZoomGroup {
+  const items = made.map((m, i) => ({ key: m.url, label: `候補 ${i + 1}`, url: m.url, onPick: () => onPick(m.bytes, m.ext) }));
+  const withOriginal = original?.url && made.length;
+  return {
+    items: withOriginal ? [{ key: "original", label: "元の画像", url: original.url!, onPick: original.onPick }, ...items] : items,
+    active: original?.active ? "original" : (made.find((m) => m.bytes === active)?.url ?? ""),
+  };
 }
 
 /** 作った画像の一覧。押した画像を見本にする。保存してある元の画像も先頭に並べ、比べて戻せるようにする */

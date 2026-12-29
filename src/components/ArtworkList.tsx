@@ -7,7 +7,7 @@ import { randomSeed } from "../lib/character";
 import { engineOf } from "../lib/comfy";
 import { type ArtCatalog, copyArtwork, emptyText, enhancerInput, fitCoverTexts, fitHeights, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, sameTitle, translateArtwork } from "../lib/artwork";
 import { STYLE_PRESETS } from "../lib/sheet";
-import { deleteArtwork, deleteFile, exportImage, listArtworks, listStories, loadFile, saveArtwork } from "../lib/storage";
+import { deleteArtwork, deleteFile, exportImage, fileUrl, listArtworks, listStories, loadFile, saveArtwork } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
@@ -595,7 +595,14 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
             </div>
             {shownImg && (
               <div>
-                <SheetViewer src={shownUrl} label={art.title || "作品"} />
+                <SheetViewer
+                  src={shownUrl}
+                  label={art.title || "作品"}
+                  group={{
+                    items: art.images.map((i) => ({ key: i.id, label: art.title || "作品", load: () => fileUrl(art.id, i.file, "artworks"), onPick: () => setShown(i.id) })),
+                    active: shownImg.id,
+                  }}
+                />
                 <CommercialMark mark={shownImg.commercial} />
                 <div className="row">
                   <span className="muted small-text grow">

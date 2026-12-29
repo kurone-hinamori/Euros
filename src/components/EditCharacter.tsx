@@ -147,6 +147,14 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   const baseLayout: SheetLayout = base.layout ?? 1;
   const changedFromBase = APPEARANCE_KEYS.filter((k) => appearance[k].ja !== base.appearance[k].ja || appearance[k].en !== base.appearance[k].en);
   const current = chosen >= 0 ? candidates[chosen] : undefined;
+  /** 大きく表示したまま、いまのシートと候補を切り替える */
+  const zoomGroup = {
+    items: [
+      ...(baseUrl ? [{ key: "-1", label: "いまのキャラクターシート", url: baseUrl, onPick: () => setChosen(-1) }] : []),
+      ...urls.map((url, i) => ({ key: String(i), label: `候補 ${i + 1}`, url, onPick: () => setChosen(i) })),
+    ],
+    active: String(current ? chosen : -1),
+  };
 
   const runLlm = async <T,>(kind: "instruction" | "translate", f: (signal: AbortSignal) => Promise<T>): Promise<T | null> => {
     setError("");
@@ -539,7 +547,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
         {method === "redraw" ? (
           <RegionSelector src={baseUrl} regions={sheetRegions(base, ch.revisions)} boxes={boxes} onChange={setBoxes} disabled={busy} />
         ) : (
-          <SheetViewer src={current ? urls[chosen] : baseUrl} label={current ? `候補 ${chosen + 1}` : "いまのキャラクターシート"} />
+          <SheetViewer src={current ? urls[chosen] : baseUrl} label={current ? `候補 ${chosen + 1}` : "いまのキャラクターシート"} group={zoomGroup} />
         )}
 
         <div className="row" style={{ marginTop: 12 }}>
@@ -579,7 +587,7 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
                 </button>
               ))}
             </div>
-            {method === "redraw" && current && <SheetViewer src={urls[chosen]} label={`候補 ${chosen + 1}`} />}
+            {method === "redraw" && current && <SheetViewer src={urls[chosen]} label={`候補 ${chosen + 1}`} group={zoomGroup} />}
             {current && <CommercialMark mark={judgeRevision({ ...current.c, method: current.method, parentId: base.id }, ch.revisions)} />}
             {current && (
               <details className="prompt">

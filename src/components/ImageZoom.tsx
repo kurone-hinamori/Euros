@@ -8,7 +8,7 @@ const MINIMAP = 180;
  * 画像を画面いっぱいに大きく表示する。
  * 倍率は「画面に合わせる」・等倍・1.5〜4倍から選べ、Ctrl+ホイールでも変えられる。
  * 拡大しているときは、ドラッグで動かせ、右下のミニマップで見ている範囲を示す(ミニマップを押すとそこへ移る)。
- * ← → キーで前後の画像、Esc で閉じる。
+ * 画像が2枚以上なら、← → のボタンかキーで切り替える(倍率と見ている場所はそのまま)。Esc で閉じる。
  */
 export function ImageZoom(props: {
   items: { url: string; label: string; note?: string }[];
@@ -71,9 +71,12 @@ export function ImageZoom(props: {
     measure();
   }, [scale, natural, measure]);
 
-  useEffect(() => {
-    setNatural(null);
-  }, [current?.url]);
+  /** 画像の大きさがわかったとき。切り替えた画像の大きさが違えば、見ている範囲の中心を保つ */
+  const onLoad = (w: number, h: number) => {
+    if (natural && natural[0] === w && natural[1] === h) return;
+    if (natural && scale > 0) changeScale(scale);
+    setNatural([w, h]);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -148,9 +151,11 @@ export function ImageZoom(props: {
   return (
     <div className="zoom" onClick={onClose}>
       <div className="zoom-head" onClick={(e) => e.stopPropagation()}>
-        <button disabled={n < 2} onClick={() => onIndex((index - 1 + n) % n)}>
-          ←
-        </button>
+        {n > 1 && (
+          <button title="前の画像(← キー)" aria-label="前の画像" onClick={() => onIndex((index - 1 + n) % n)}>
+            ←
+          </button>
+        )}
         <strong className="grow ellipsis">
           {current.label}
           {n > 1 && `(${index + 1}/${n})`}
@@ -167,9 +172,11 @@ export function ImageZoom(props: {
           <input type="checkbox" checked={pixelated} onChange={(e) => setPixelated(e.target.checked)} />
           画素をそのまま
         </label>
-        <button disabled={n < 2} onClick={() => onIndex((index + 1) % n)}>
-          →
-        </button>
+        {n > 1 && (
+          <button title="次の画像(→ キー)" aria-label="次の画像" onClick={() => onIndex((index + 1) % n)}>
+            →
+          </button>
+        )}
         <button onClick={onClose}>閉じる</button>
       </div>
       <div
@@ -190,7 +197,7 @@ export function ImageZoom(props: {
             ...(scale > 0 && natural ? { width: natural[0] * scale, height: natural[1] * scale } : {}),
             imageRendering: pixelated ? "pixelated" : undefined,
           }}
-          onLoad={(e) => setNatural([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])}
+          onLoad={(e) => onLoad(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
           onDoubleClick={(e) => changeScale(scale === 0 ? 1 : scale < 2 ? 2 : 0, e.clientX, e.clientY)}
         />
       </div>
@@ -216,7 +223,7 @@ export function ImageZoom(props: {
         </div>
       )}
       <div className="zoom-hint" onClick={(e) => e.stopPropagation()}>
-        ダブルクリック:等倍 → 2倍 → 画面に合わせる · Ctrl+ホイール:拡大・縮小 · ドラッグ:移動
+        {n > 1 && "← →:前後の画像 · "}ダブルクリック:等倍 → 2倍 → 画面に合わせる · Ctrl+ホイール:拡大・縮小 · ドラッグ:移動
       </div>
     </div>
   );

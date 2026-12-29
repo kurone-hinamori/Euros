@@ -13,7 +13,7 @@ import { useFileUrl } from "../lib/useFileUrl";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
 import { CommercialMark, CommercialToggle, useDrawSettings } from "./CommercialMark";
 import { markOfImage } from "../lib/commercial";
-import { CountSelect, JobStatus, MadeStrip, useMadeImages } from "./JobControls";
+import { CountSelect, JobStatus, MadeStrip, madeGroup, useMadeImages } from "./JobControls";
 import { ZoomImg } from "./SheetViewer";
 import { ImageSuggest, addToDraft } from "./ImageSuggest";
 import { AppearanceEditor, type EnSource, sourceOf, staleKeys } from "./AppearanceEditor";
@@ -223,6 +223,9 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
     }
   };
 
+  /** 作った画像の並び(一覧と、大きく表示したときの切り替えで使う) */
+  const strip = { made, active: image?.bytes, original: { url: savedUrl, active: image === undefined, onPick: () => setImage(undefined) }, onPick: pickMade };
+
   return (
     <section className="card">
       <h3>{o ? `「${o.name}」を直す` : "衣装を新しく登録"}</h3>
@@ -235,9 +238,9 @@ function OutfitEditor(props: { settings: Settings; outfit: Outfit | null; onClos
             void pickFile(e.dataTransfer.files);
           }}
         >
-          {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "見本"} /> : <div className="noimage">画像をここにドロップ</div>}
+          {shownUrl ? <ZoomImg src={shownUrl} alt={name.trim() || "見本"} group={madeGroup(strip)} /> : <div className="noimage">画像をここにドロップ</div>}
           {shownUrl && <CommercialMark mark={image ? markOfImage(image.bytes) : o?.commercial} />}
-          <MadeStrip made={made} active={image?.bytes} original={{ url: savedUrl, active: image === undefined, onPick: () => setImage(undefined) }} onPick={pickMade} />
+          <MadeStrip {...strip} />
           <div className="row" style={{ margin: "8px 0 0" }}>
             <button className="small" disabled={!!busy} onClick={() => input.current?.click()}>
               画像を選ぶ

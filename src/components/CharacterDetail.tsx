@@ -6,7 +6,7 @@ import type { Character, Revision, Settings } from "../types";
 import { APPEARANCE_KEYS, APPEARANCE_LABEL } from "../types";
 import { engineOf } from "../lib/comfy";
 import { figureText } from "../lib/figure";
-import { deleteCharacter, loadCharacter, saveCharacter } from "../lib/storage";
+import { deleteCharacter, fileUrl, loadCharacter, saveCharacter } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { exportFlow } from "../lib/transfer";
 import { isWeb } from "../lib/platform";
@@ -162,6 +162,12 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
 
   const p = ch.profile;
   const isCurrent = shown?.id === currentRev?.id;
+  /** 同じ画像の版は1つにまとめる(表示中の版、採用中の版、新しい版の順に選ぶ) */
+  const zoomRevs = revs.filter((r) => {
+    if (!r.image) return false;
+    const same = revs.filter((x) => x.image === r.image);
+    return r === (same.find((x) => x === shown) ?? same.find((x) => x === currentRev) ?? same[same.length - 1]);
+  });
 
   return (
     <div className="page">
@@ -275,7 +281,19 @@ export function CharacterDetail(props: { id: string; settings: Settings; onBack:
           </table>
         </div>
       ) : (
-        <SheetViewer src={sheetUrl} label="キャラクターシート" />
+        <SheetViewer
+          src={sheetUrl}
+          label="キャラクターシート"
+          group={{
+            items: zoomRevs.map((r) => ({
+              key: r.id,
+              label: `版 ${numberOf(r)} · ${KIND_LABEL[r.kind]}${r === currentRev ? " · 採用中" : ""}`,
+              load: () => fileUrl(ch.id, r.image!),
+              onPick: () => setViewing(r === currentRev ? undefined : r.id),
+            })),
+            active: shown?.id ?? "",
+          }}
+        />
       )}
 
       <nav className="tabs">

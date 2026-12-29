@@ -446,7 +446,11 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
                     ))}
                   </div>
                 )}
-                <SheetViewer src={urls[chosen]} label={`候補 ${chosen + 1}`} />
+                <SheetViewer
+                  src={urls[chosen]}
+                  label={`候補 ${chosen + 1}`}
+                  group={{ items: urls.map((url, i) => ({ key: String(i), label: `候補 ${i + 1}`, url, onPick: () => setChosen(i) })), active: String(chosen) }}
+                />
                 {current && <CommercialMark mark={judgeRevision({ ...current, method: "fresh" }, [])} />}
                 {current && (
                   <details className="prompt">
