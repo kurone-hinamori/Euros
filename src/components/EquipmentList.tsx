@@ -4,11 +4,11 @@ import type { Appearance, Equipment, EquipmentCategory, Settings } from "../type
 import { EQUIPMENT_CATEGORIES, EQUIPMENT_CATEGORY_LABEL } from "../types";
 import { emptyAppearance, randomSeed, readReference } from "../lib/character";
 import { engineOf } from "../lib/comfy";
-import { createEquipment, setEquipmentImage } from "../lib/equipment";
+import { artworksWith, createEquipment, setEquipmentImage } from "../lib/equipment";
 import { equipmentShapeText, normalizeEquipmentShape, withEquipmentShape } from "../lib/figure";
 import { translateFields } from "../lib/prompts";
 import { EQUIPMENT_IMAGE_SIZE, STYLE_PRESETS, equipmentImageNegative, equipmentImagePrompt } from "../lib/sheet";
-import { deleteEquipment, listEquipment, loadFile, saveEquipment } from "../lib/storage";
+import { deleteEquipment, listArtworks, listEquipment, loadFile, saveEquipment } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
@@ -262,7 +262,11 @@ function EquipmentEditor(props: {
 
   const remove = async () => {
     if (!o) return;
-    const ok = await ask(`装備品「${o.name}」を削除しますか?\n保存先の .trash フォルダーに移します(そこから戻せます)。持たせたキャラクターは変わりません。人物の枠で選んでいる作品は、選び直すまで描けなくなります。`, { title: "削除", kind: "warning" });
+    const used = await listArtworks()
+      .then((l) => artworksWith(l, o.id))
+      .then((l) => (l.length ? `\nこの装備品を選んでいる作品が${l.length}件あります。選び直すまで描けなくなります:${l.slice(0, 5).map((a) => `「${a.title || "タイトルなし"}」`).join("")}${l.length > 5 ? "ほか" : ""}` : ""))
+      .catch(() => "\n作品を読めなかったので、この装備品を選んでいる作品があるか分かりません。あれば、選び直すまで描けなくなります。");
+    const ok = await ask(`装備品「${o.name}」を削除しますか?\n保存先の .trash フォルダーに移します(そこから戻せます)。持たせたキャラクターは変わりません。${used}`, { title: "削除", kind: "warning" });
     if (!ok) return;
     try {
       await deleteEquipment(o.id);

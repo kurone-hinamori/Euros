@@ -5,19 +5,21 @@ import type { ArtImage, ArtPurpose, Artwork, NotosStory, Settings, TimeOfDay } f
 import { ART_ASPECTS, ART_ASPECT_LABEL, ART_PURPOSES, ART_PURPOSE_LABEL, ART_SIZE, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
 import { randomSeed } from "../lib/character";
 import { engineOf } from "../lib/comfy";
-import { type ArtCatalog, copyArtwork, emptyText, enhancerInput, fitCoverTexts, fitHeights, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, sameTitle, translateArtwork } from "../lib/artwork";
+import { type ArtCatalog, boxProblems, copyArtwork, emptyText, enhancerInput, fitCoverTexts, fitHeights, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, sameTitle, translateArtwork } from "../lib/artwork";
 import { STYLE_PRESETS } from "../lib/sheet";
-import { deleteArtwork, deleteFile, exportImage, fileUrl, listArtworks, listStories, loadFile, saveArtwork } from "../lib/storage";
+import { deleteArtwork, deleteFile, exportImage, fileUrl, listArtworks, listCharacters, listEquipment, listStories, loadFile, saveArtwork } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
 import { CommercialMark, CommercialToggle, useDrawSettings } from "./CommercialMark";
 import { CountSelect, JobStatus } from "./JobControls";
-import { ArtLayoutEditor, BiText, boxLabel } from "./ArtLayoutEditor";
+import { ArtLayoutEditor, BiText, type LibNames, boxLabel } from "./ArtLayoutEditor";
 import { BackgroundPicker, LibThumb } from "./ArtPickers";
 import { SheetViewer } from "./SheetViewer";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const namesOf = (list: { id: string; name?: string | null }[]): LibNames => Object.fromEntries(list.flatMap((x) => (x.name ? [[x.id, x.name]] : [])));
 
 /** 作品の一覧。選んだ作品を開いて、構成を直したり画像を作ったりする */
 export function ArtworkList(props: { settings: Settings }) {
@@ -26,13 +28,18 @@ export function ArtworkList(props: { settings: Settings }) {
   /** 開いている作品 */
   const [open, setOpen] = useState<Artwork | null>(null);
 
-  const reload = () =>
-    listArtworks()
+  /** キャラクターと装備品の、いまの名前(読めなければ、選んだときの名前を見せる) */
+  const [names, setNames] = useState<LibNames>({});
+
+  const reload = () => {
+    void Promise.all([listCharacters().catch(() => []), listEquipment().catch(() => [])]).then((l) => setNames(namesOf(l.flat())));
+    return listArtworks()
       .then(setList)
       .catch((e) => {
         setList([]);
         setError(`作品を読めませんでした:${String(e)}`);
       });
+  };
   useEffect(() => {
     void reload();
   }, [props.settings.libraryDir]);
@@ -75,7 +82,7 @@ export function ArtworkList(props: { settings: Settings }) {
               <LibThumb id={a.id} file={a.images[0]?.file} kind="artworks" empty="まだ描いていません" />
               <div className="meta">
                 <div className="name">{a.title || "タイトルなし"}</div>
-                <div className="sub">{[a.purpose && ART_PURPOSE_LABEL[a.purpose], a.notos?.title, ART_ASPECT_LABEL[a.aspect], ...a.boxes.filter((b) => b.kind === "character").map(boxLabel), `${a.images.length}枚`].filter(Boolean).join(" · ")}</div>
+                <div className="sub">{[a.purpose && ART_PURPOSE_LABEL[a.purpose], a.notos?.title, ART_ASPECT_LABEL[a.aspect], ...a.boxes.filter((b) => b.kind === "character").map((b) => boxLabel(b, names)), `${a.images.length}枚`].filter(Boolean).join(" · ")}</div>
               </div>
             </button>
           ))}
@@ -111,6 +118,9 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   const [catalog, setCatalog] = useState<ArtCatalog | null>(null);
   /** catalog を読んだときの usedIds(選び直した直後の、まだ読んでいない間を見分ける) */
   const [catalogFor, setCatalogFor] = useState("");
+  const [catalogError, setCatalogError] = useState("");
+  /** 読み直すたびに増やす */
+  const [catalogTry, setCatalogTry] = useState(0);
   /** まとめて削除するために選んでいる画像の id(null は選んでいないとき) */
   const [picked, setPicked] = useState<string[] | null>(null);
   /** 本に使う作品では、「販売用に作る」をほかの画面と分けて、開くたびに ON から始める(付け忘れると、本に使えない) */
@@ -139,16 +149,27 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
         if (!live) return;
         setCatalog(c);
         setCatalogFor(usedIds);
+        setCatalogError("");
       })
-      .catch(() => undefined);
+      .catch((e) => {
+        if (!live) return;
+        // 古い内容で確かめ続けないように消す
+        setCatalog(null);
+        setCatalogError(`登録したキャラクター・衣装・装備品・背景を読めませんでした:${message(e)}`);
+      });
     return () => {
       live = false;
     };
     // 使うものが変わったときだけ読み直す
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usedIds]);
+  }, [usedIds, catalogTry]);
 
   const problems = useMemo(() => (catalog ? Object.fromEntries(resolveBoxes(art, catalog).filter((r) => r.problem).map((r) => [r.box.id, r.problem!])) : {}), [art, catalog]);
+
+  const names = useMemo(
+    () => (catalog ? namesOf([...Object.values(catalog.characters).map((c) => ({ id: c.id, name: c.profile.name })), ...[catalog.outfits, catalog.equipment, catalog.backgrounds].flatMap((x) => Object.values<{ id: string; name: string }>(x))]) : {}),
+    [catalog],
+  );
 
   /** NSFW を使えない理由。読み終えるまでは undefined */
   const nsfwLimit = useMemo(() => (catalog && catalogFor === usedIds ? nsfwBlock(art, catalog) : undefined), [art, catalog, catalogFor, usedIds]);
@@ -227,9 +248,11 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
     try {
       const cat = await loadCatalog(a0);
       setCatalog(cat);
-      const bad = resolveBoxes(a0, cat).find((r) => r.problem);
+      setCatalogFor(usedIds);
+      setCatalogError("");
+      const bad = boxProblems(a0, cat);
       if (bad) {
-        setError(`${boxLabel(bad.box)}:${bad.problem}`);
+        setError(bad);
         return;
       }
       if (!a0.scene.en.trim() && !a0.boxes.length) {
@@ -459,7 +482,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
         <div className="field">
           <span>背景</span>
           <div className="row" style={{ margin: "2px 0 6px" }}>
-            {bgMode === "registered" && <strong className="small-text">{bg.name ?? "選んだ背景"}</strong>}
+            {bgMode === "registered" && <strong className="small-text">{(bg.id && names[bg.id]) || (bg.name ?? "選んだ背景")}</strong>}
             {bgMode === "none" && <span className="muted small-text">決めていません(場面の説明から描きます)</span>}
             <BackgroundPicker
               label="登録した背景から選ぶ"
@@ -530,6 +553,14 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
 
       <section className="card">
         <h3>配置</h3>
+        {catalogError && (
+          <div className="row">
+            <span className="error">{catalogError}</span>
+            <button className="small" disabled={locked} onClick={() => setCatalogTry((n) => n + 1)}>
+              読み直す
+            </button>
+          </div>
+        )}
         {boxes.filter((b) => b.kind === "character").length > 1 && (
           <div className="row">
             <button disabled={locked || !catalog || catalogFor !== usedIds} onClick={fitBoxes} title="人物の枠の高さを身長の比に合わせ、足元をそろえます">
@@ -538,7 +569,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
             <span className="muted small-text">{fitNote || "背丈は枠の高さで決まります。全身が入る枠にしてから押してください。"}</span>
           </div>
         )}
-        <ArtLayoutEditor boxes={boxes} width={width} height={height} backdrop={bgUrl} problems={problems} disabled={locked} onChange={(b) => set({ boxes: b })} />
+        <ArtLayoutEditor boxes={boxes} width={width} height={height} backdrop={bgUrl} problems={problems} names={names} disabled={locked} onChange={(b) => set({ boxes: b })} />
       </section>
 
       <section className="card">

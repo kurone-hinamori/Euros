@@ -6,12 +6,16 @@ import { EquipmentPicker } from "./EquipmentPicker";
 
 const KIND_LABEL: Record<ArtBox["kind"], string> = { character: "人物", object: "物", text: "文字" };
 
-/** 枠の短い名前(下絵と一覧に出す) */
-export function boxLabel(b: ArtBox): string {
+/** 登録したものの、いまの名前(id から引く)。選んだあとに名前を変えても、いまの名前を見せる */
+export type LibNames = Record<string, string>;
+
+/** 枠の短い名前(下絵と一覧に出す)。装備品は [ ] に入れる */
+export function boxLabel(b: ArtBox, names: LibNames = {}): string {
   if (b.kind === "text") return `文字:${(b.text ?? "").replace(/\n/g, " ").slice(0, 12) || "(空)"}`;
   if (b.kind === "object") return `物:${b.action.ja.slice(0, 12) || "(説明なし)"}`;
-  const who = b.character?.id ? (b.character.name ?? "キャラクター") : b.character?.text?.ja.slice(0, 10) || "(人物なし)";
-  return `${who}${b.action.ja ? `:${b.action.ja.slice(0, 10)}` : ""}`;
+  const who = b.character?.id ? (names[b.character.id] ?? b.character.name ?? "キャラクター") : b.character?.text?.ja.slice(0, 10) || "(人物なし)";
+  const held = b.equipment?.length ? `[${b.equipment.map((x) => names[x.id] ?? x.name).join("、")}]` : "";
+  return `${who}${held}${b.action.ja ? `:${b.action.ja.slice(0, 10)}` : ""}`;
 }
 
 /** 日本語と、生成に使う英語を並べて書く */
@@ -45,6 +49,7 @@ export function BiText(props: { label: string; value: ArtText; rows?: number; pl
 function SourceField<T extends ArtSource>(props: {
   label: string;
   value: T | undefined;
+  names?: LibNames;
   /** 「使わない」を選べるときの言葉(衣装の「キャラクターの衣装のまま」など) */
   noneLabel?: string;
   textLabel: string;
@@ -61,7 +66,7 @@ function SourceField<T extends ArtSource>(props: {
     <div className="field">
       <span>{props.label}</span>
       <div className="row" style={{ margin: "2px 0 6px" }}>
-        {mode === "registered" && <strong className="small-text">{v?.name ?? "選んだもの"}</strong>}
+        {mode === "registered" && <strong className="small-text">{(v?.id && props.names?.[v.id]) || (v?.name ?? "選んだもの")}</strong>}
         {mode === "none" && <span className="muted small-text">{props.noneLabel ?? "選んでいません"}</span>}
         {props.picker((id, name) => props.onChange({ id, name }))}
         {mode !== "text" && (
@@ -82,7 +87,7 @@ function SourceField<T extends ArtSource>(props: {
 }
 
 /** 人物に持たせる、登録した装備品(いくつでも選べる) */
-function EquipmentField(props: { value: ArtEquipment[] | undefined; disabled?: boolean; onChange: (v: ArtEquipment[] | undefined) => void }) {
+function EquipmentField(props: { value: ArtEquipment[] | undefined; names?: LibNames; disabled?: boolean; onChange: (v: ArtEquipment[] | undefined) => void }) {
   const list = props.value ?? [];
   return (
     <div className="field">
@@ -91,10 +96,11 @@ function EquipmentField(props: { value: ArtEquipment[] | undefined; disabled?: b
         {!list.length && <span className="muted small-text">持たせない</span>}
         {list.map((x) => {
           const rest = list.filter((y) => y.id !== x.id);
+          const name = props.names?.[x.id] ?? x.name;
           return (
             <span key={x.id}>
-              <strong className="small-text">{x.name}</strong>{" "}
-              <button className="small ghost" disabled={props.disabled} aria-label={`${x.name}を外す`} onClick={() => props.onChange(rest.length ? rest : undefined)}>
+              <strong className="small-text">{name}</strong>{" "}
+              <button className="small ghost" disabled={props.disabled} aria-label={`${name}を外す`} onClick={() => props.onChange(rest.length ? rest : undefined)}>
                 外す
               </button>
             </span>
@@ -107,7 +113,7 @@ function EquipmentField(props: { value: ArtEquipment[] | undefined; disabled?: b
           onPick={(e) => props.onChange([...list, { id: e.id, name: e.name }])}
         />
       </div>
-      {!!list.length && <span className="muted small-text">登録した説明を使って描きます(見本の画像は使いません)。持ち方は、下の「していること・ポーズ・表情」に書けます。</span>}
+      {!!list.length && <span className="muted small-text">登録した説明を使って描きます(見本の画像は使いません)。下の「していること・ポーズ・表情」には、物の名前を重ねずに「両手で構えている」「背負っている」のように持ち方だけを書いてください。</span>}
     </div>
   );
 }
@@ -127,6 +133,8 @@ export function ArtLayoutEditor(props: {
   backdrop?: string;
   /** 枠ごとの問題(キャラクターを選んでいない、など) */
   problems?: Record<string, string>;
+  /** 登録したものの、いまの名前 */
+  names?: LibNames;
   disabled?: boolean;
   onChange: (boxes: ArtBox[]) => void;
 }) {
@@ -213,10 +221,10 @@ export function ArtLayoutEditor(props: {
               className={`art-box art-box-${b.kind}${b.id === selected ? " selected" : ""}${props.problems?.[b.id] ? " art-box-problem" : ""}`}
               style={{ top: `${y0 / 10}%`, left: `${x0 / 10}%`, height: `${(y1 - y0) / 10}%`, width: `${(x1 - x0) / 10}%` }}
               onPointerDown={start(b, "move")}
-              title={props.problems?.[b.id] ?? boxLabel(b)}
+              title={props.problems?.[b.id] ?? boxLabel(b, props.names)}
             >
               <span className="art-box-label">
-                {i + 1} {boxLabel(b)}
+                {i + 1} {boxLabel(b, props.names)}
               </span>
               <span className="art-box-handle" onPointerDown={start(b, "resize")} />
             </div>
@@ -271,6 +279,7 @@ export function ArtLayoutEditor(props: {
                 <SourceField
                   label="キャラクター"
                   value={sel.character}
+                  names={props.names}
                   textLabel="人物の外見(日本語)"
                   placeholder="例)白髪の老人の魔法使い。長いひげ"
                   disabled={props.disabled}
@@ -292,6 +301,7 @@ export function ArtLayoutEditor(props: {
                 <SourceField
                   label="衣装"
                   value={sel.outfit}
+                  names={props.names}
                   noneLabel="キャラクターの衣装のまま"
                   textLabel="衣装(日本語)"
                   placeholder="例)白いワンピースと麦わら帽子"
@@ -299,7 +309,7 @@ export function ArtLayoutEditor(props: {
                   picker={(pick) => <ArtOutfitPicker label="登録した衣装に着替える" disabled={props.disabled} onPick={(o) => pick(o.id, o.name)} />}
                   onChange={(v) => update(sel.id, (b) => ({ ...b, outfit: v }))}
                 />
-                <EquipmentField key={sel.id} value={sel.equipment} disabled={props.disabled} onChange={(v) => update(sel.id, (b) => ({ ...b, equipment: v }))} />
+                <EquipmentField key={sel.id} value={sel.equipment} names={props.names} disabled={props.disabled} onChange={(v) => update(sel.id, (b) => ({ ...b, equipment: v }))} />
               </>
             )}
             {sel.kind === "text" && (
