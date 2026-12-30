@@ -59,7 +59,8 @@ describe("装備品を持たせた作品", () => {
     const chest: ArtBox = { id: "b2", kind: "object", bbox: [600, 50, 900, 300], action: t("a chest") };
     const text = art.enhancerInput(work(chest, person({ equipment: hold("bat") })), catalog());
     expect(text).toContain("walking, carrying this equipment: a silver bat (in the center of the image).");
-    expect(text).toContain("Objects: a chest, placed at the bottom left corner of the image.");
+    expect(text).toContain("Objects: a chest, placed at the bottom left corner of the image. Keep the equipment and the objects exactly");
+    expect(art.enhancerInput(work(person({ equipment: hold("bat") })), catalog())).toMatch(/ Keep the equipment exactly as written here\.$/);
     // 装備品がなければ、物の枠があっても、渡す文はこれまでと同じ
     expect(art.enhancerInput(work(chest, person()), catalog())).toBe(art.enhancerInput(work(person()), catalog()));
   });

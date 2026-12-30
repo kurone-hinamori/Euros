@@ -777,7 +777,7 @@ export function enhancerInput(a: Artwork, cat: ArtCatalog): string {
     // 服や髪を書き足すと、枠に入れた登録の外見と食い違った(黒い靴下など)
     who.length ? "Describe the setting, lighting, mood and the poses, but do not describe the people's hair, faces or clothing (they are specified separately)." : "",
     objects.length ? `Objects: ${objects.join("; ")}.` : "",
-    equipped ? "Keep the equipment and the objects exactly as written here." : "",
+    equipped ? `Keep the equipment${objects.length ? " and the objects" : ""} exactly as written here.` : "",
   ]
     .filter(Boolean)
     .join(" ");
