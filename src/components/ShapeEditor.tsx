@@ -25,7 +25,9 @@ export function FigureEditor(props: { figure: Figure; notHuman: boolean; disable
   return (
     <div>
       <p className="muted small-text" style={{ marginTop: 0 }}>
-        身長とバスト・ウエスト・ヒップは、シートのプロフィールの文字に書きます(バスト・ウエスト・ヒップは性別が女性のときだけ)。Boreas(3D の下絵)でも大きさの目安に使います。分からなければ空のままにしてください。
+        {props.notHuman
+          ? "形の種類は、シートの三面図を描く枠の形に使います。球・不定形・四足・物を選ぶと、手足や体が描き足されにくくなります。大きさは m で書きます(18cm なら 0.18)。Boreas(3D の下絵)でも目安に使います。分からなければ空のままにしてください。"
+          : "身長とバスト・ウエスト・ヒップは、シートのプロフィールの文字に書きます(バスト・ウエスト・ヒップは性別が女性のときだけ)。Boreas(3D の下絵)でも大きさの目安に使います。分からなければ空のままにしてください。"}
       </p>
       {!props.notHuman ? (
         <div className="shape-row">
