@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArtImage, Settings } from "../types";
 import { type ComfyModels, type GenerateResult, type ImageRequest, detectComfy, progressText } from "./comfy";
-import { type JobEvent, type JobSpec, localRunner } from "./jobs";
+import { type JobEvent, type JobRequest, type JobSpec, localRunner } from "./jobs";
 import { judgeWorkflow, rememberMark } from "./commercial";
 import { isWeb } from "./platform";
 import { remoteRunner } from "../web/link";
@@ -24,7 +24,7 @@ export const DEFAULT_COUNT = 4;
 export const madeText = (made: number) => (made > 0 ? `(${made}枚はできています)` : "");
 
 /** 1枚分の依頼。meta は、できた画像と一緒に onResult に返す(その画像を描いたプロンプトなど) */
-export type JobItem<M> = ImageRequest & { meta?: M };
+export type JobItem<M> = ImageRequest & Pick<JobRequest, "fit"> & { meta?: M };
 
 /** 作業を頼む先。ブラウザーでは、PC の Euros に頼む(ブラウザーを閉じても、PC で続く) */
 const runner = isWeb ? remoteRunner : localRunner;
@@ -128,8 +128,8 @@ export function useImageJob(settings: Settings) {
           for (let i = 0; i < count; i++) {
             const item = build(models, i);
             if (!item) break;
-            const { meta, ...request } = item;
-            items.push({ request, meta });
+            const { meta, fit, ...request } = item;
+            items.push({ request, meta, fit });
           }
           return { items, enhance: opts?.enhance?.(models) ?? undefined };
         },

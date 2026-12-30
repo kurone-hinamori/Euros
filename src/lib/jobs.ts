@@ -1,9 +1,10 @@
-import type { ArtImage, Artwork, Settings } from "../types";
+import type { ArtImage, Artwork, Box1000, Settings } from "../types";
 import { type ComfyModels, type Graph, type ImageRequest, enhancePrompt, engineOf, generateImage, progressText } from "./comfy";
 import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, drawBlock, drawnTexts, enhancerInput } from "./artwork";
 import { randomSeed } from "./character";
 import { commercialSettings, isApproved, judgeWorkflow } from "./commercial";
 import { sameMachine, unloadModel } from "./ollama";
+import { OVERFLOW, sheetOverflow } from "./sheetFit";
 import { listArtworks, saveArtwork, saveFile } from "./storage";
 
 /**
@@ -16,12 +17,22 @@ export interface JobSpec {
   /** 「販売用に作る」。ステップ数などを、PC の設定(ターボ用など)ではなく、MOSS-Image の既定値にする */
   commercial?: boolean;
   /** 1枚ずつ順に作る。meta は、できた画像と一緒に画面に返す(その画像を描いたプロンプトなど) */
-  items: { request: ImageRequest; meta?: unknown }[];
+  items: JobRequest[];
   /** 描く前に一度だけ、MOSS-Image のエンハンサーで説明を詳しくする */
   enhance?: { input: string; seed: number; status: string };
   /** 作品を描く。プロンプトはエンハンサーの結果から作り、できた画像はその場で作品に足して保存する */
   artwork?: { artwork: Artwork; catalog: ArtCatalog; count: number; width: number; height: number };
 }
+
+/** fit は、シートの立ち姿の枠。描いた後にはみ出しを確かめ、はみ出していたら seed を変えて描き直す(meta の seed も変わる) */
+export interface JobRequest {
+  request: ImageRequest;
+  meta?: unknown;
+  fit?: Box1000[];
+}
+
+/** はみ出したときに描き直す回数の上限 */
+const REFITS = 2;
 
 export type JobEnd = { kind: "done" | "cancelled" | "error"; message?: string; made: number };
 
@@ -44,6 +55,27 @@ function storeArtworkImage(id: string, img: ArtImage, png: Uint8Array): Promise<
   });
   artworkSaves = next.catch(() => undefined);
   return next;
+}
+
+/** 1枚描く。fit があって立ち姿がはみ出したら描き直し、いちばんはみ出しの少ないものを返す */
+async function drawItem(s: Settings, models: ComfyModels, { request, meta, fit }: JobRequest, signal: AbortSignal, status: (text: string) => void) {
+  const first = await generateImage(s, models, request, signal, (p) => status(progressText(p)));
+  let best = { r: first, meta };
+  if (!fit?.length) return best;
+  // 確かめられなければ、そのまま使う
+  let over = await sheetOverflow(first.png, fit).catch(() => 0);
+  for (let n = 1; n <= REFITS && over >= OVERFLOW; n++) {
+    const seed = randomSeed();
+    try {
+      const r = await generateImage(s, models, { ...request, seed }, signal, (p) => status(`三面図が枠からはみ出したので描き直しています(${n}/${REFITS}回目):${progressText(p)}`));
+      const next = await sheetOverflow(r.png, fit).catch(() => 0);
+      if (next < over) [best, over] = [{ r, meta: { ...(meta as object), seed } }, next];
+    } catch {
+      // 描き直しを中断・失敗しても、描けている1枚は残す(中断は、次の1枚の前に確かめる)
+      break;
+    }
+  }
+  return best;
 }
 
 const aborted = (signal: AbortSignal, e?: unknown) => signal.aborted || (e instanceof DOMException && e.name === "AbortError");
@@ -75,9 +107,9 @@ export async function runJob(given: Settings, spec: JobSpec, signal: AbortSignal
     const items = spec.artwork ? artworkItems(spec.artwork, models, enhanced) : spec.items;
     for (let i = 0; i < items.length; i++) {
       if (signal.aborted) throw new DOMException("中断しました", "AbortError");
-      const { request, meta } = items[i];
+      const { request } = items[i];
       const prefix = items.length > 1 ? `${i + 1}/${items.length}枚目:` : "";
-      const r = await generateImage(s, models, request, signal, (p) => status(prefix + progressText(p)));
+      const { r, meta } = await drawItem(s, models, items[i], signal, (text) => status(prefix + text));
       let image: ArtImage | undefined;
       if (spec.artwork) {
         const a = spec.artwork.artwork;

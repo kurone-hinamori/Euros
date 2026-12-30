@@ -171,10 +171,10 @@ const REGIONS: Record<SheetLayout, { label: string; box: Box1000 }[]> = {
 
 type LayoutItem = { label: string; caption: string; bbox: number[] };
 
-/** 備考がないときに、右端の白い列に付ける説明 */
-const BLANK_COLUMN = "Empty blank white area. Nothing is drawn here.";
-/** 備考の細部の枠か(白い列は数えない) */
-const isDetailItem = (x: LayoutItem) => x.label === "object" && x.caption !== BLANK_COLUMN;
+/** 使わない枠に付ける説明 */
+const BLANK_AREA = "Empty blank white area. Nothing is drawn here.";
+/** 備考の細部の枠か(使わない枠は数えない) */
+const isDetailItem = (x: LayoutItem) => x.label === "object" && x.caption !== BLANK_AREA;
 
 /**
  * その版のシートの区画。構成 2 でも備考の有無と表情の数で位置が変わる(layout2Boxes)ので、
@@ -275,6 +275,17 @@ function expressionLayout(exps: string[]): string {
   }).join(". ");
 }
 
+/** 下絵に先に取っておく表情の枠の数。備考は MAX_DETAILS */
+const EXP_SLOTS = 9;
+
+/** 表情の並び(3列の枠に、左上から順に入れるとき) */
+const slotLayout = (exps: string[]): string =>
+  ["top row", "middle row", "bottom row"]
+    .map((name, r) => [name, exps.slice(r * 3, (r + 1) * 3)] as const)
+    .filter(([, row]) => row.length)
+    .map(([name, row]) => `${name} from left to right: ${row.join("; ")}`)
+    .join(". ");
+
 /** 編集で表情を変えたときに伝える英語(変わった顔の場所と、前後の表情) */
 export function expressionChanges(before: Expression[], after: Expression[]): string[] {
   const b = before.map((e) => trimDot(e.en));
@@ -361,8 +372,6 @@ export interface SheetInput {
   text?: string[];
   /** 線と表の下絵(sheetFrame)の上に描くか */
   frame?: boolean;
-  /** 備考のないシートを、右端に白い列のない前の下絵(v0.9.5 まで)の配置で描くか。前の下絵のシートの一部を描き直すとき */
-  wide?: boolean;
   /** 生成に使う参照画像(順番は ComfyUI に送る順。base があればその後ろ) */
   references: Pick<ReferenceImage, "use">[];
   /** いまのシートを1枚目に参照して直す。changes は変える所(英語)、keys は変わる外見の項目 */
@@ -486,21 +495,25 @@ function layout2Text(input: SheetInput): { lines: string[]; exps: string[]; deta
   const exps = input.sheet.expressions.map((e) => trimDot(e.en)).filter(Boolean);
   const details = usedDetails(input.sheet);
   const text = (input.text ?? []).filter((l) => l.trim());
-  // 下絵に、右端の白い列があるか
-  const blank = !!input.frame && !input.wide && !details.length && exps.length > 0;
+  // 下絵に、表情と備考の枠をいつも同じ数だけ取ってあるか
+  const slots = !!input.frame && exps.length > 0;
   const lines = [
     "Top left: a large head-and-shoulders portrait of the character with a neutral expression, facing the viewer.",
     text.length && input.frame ? "Bottom left: a small ruled two-column profile table in Japanese, already filled in. Thin gray lines separate the sections." : "",
     text.length && !input.frame ? `Bottom left: a profile text block in clean black Japanese text on white, left-aligned, one item per line, written exactly as follows:\n${text.join("\n")}` : "",
     // いまのシートを参照して直すときは、そのシートの向きのまま描かせる
-    `${details.length || blank ? "Top center" : "Top right"}: exactly three full-body standing figures, one per view, side by side at the same scale and height — ${input.frame ? FRAMED_VIEWS : `front view, ${input.base ? "side view" : SIDE_VIEW}, back view`}.`,
-    exps.length
-      ? `${details.length || blank ? "Below the standing figures" : "Bottom right"}: a grid of exactly ${exps.length} head-and-shoulders close-ups of the same face, each with a different expression, ${expressionLayout(exps)}.`
+    `${details.length || slots ? "Top center" : "Top right"}: exactly three full-body standing figures, one per view, side by side at the same scale and height — ${input.frame ? FRAMED_VIEWS : `front view, ${input.base ? "side view" : SIDE_VIEW}, back view`}.`,
+    slots && exps.length < EXP_SLOTS
+      ? `Below the standing figures: a three-by-three grid of boxes. The first ${exps.length} hold one head-and-shoulders close-up of the same face each, with a different expression, ${slotLayout(exps)}. The other boxes are empty blank white, nothing is drawn there.`
+      : exps.length
+      ? `${details.length || slots ? "Below the standing figures" : "Bottom right"}: a grid of exactly ${exps.length} head-and-shoulders close-ups of the same face, each with a different expression, ${expressionLayout(exps)}.`
       : "",
-    details.length
+    slots && details.length && details.length < MAX_DETAILS
+      ? `Far right column: a column of ${MAX_DETAILS} boxes. The top ${details.length} hold close-up detail drawings of parts to check, from top to bottom: ${details.map((d) => trimDot(d.en)).join("; ")}. The boxes below are empty blank white, nothing is drawn there.`
+      : details.length
       ? `Far right column: close-up detail drawings of parts to check, stacked from top to bottom${input.frame ? "" : ", each with a short Japanese caption written below it"}: ${details.map((d) => `${trimDot(d.en)}${input.frame ? "" : ` (caption: ${d.ja.trim()})`}`).join("; ")}.`
       : "",
-    blank ? "Far right column: an empty blank white area, nothing is drawn there." : "",
+    slots && !details.length ? `Far right column: a column of ${MAX_DETAILS} empty blank white boxes, nothing is drawn there.` : "",
   ];
   return { lines: lines.filter(Boolean), exps, details };
 }
@@ -571,6 +584,8 @@ export interface SheetFrame {
   lines: [number, number, number, number][];
   /** 枠で囲むマス(立ち姿・表情・備考の細部)と、上の帯に書くタイトル */
   cells: { box: Box1000; title: string }[];
+  /** 使わないマス。枠だけ描く */
+  blanks: Box1000[];
   /** プロフィールの表 */
   table: { box: Box1000; rows: [string, string][] };
   /** 絵を描かせる範囲。ここ以外は下絵のまま残る */
@@ -597,22 +612,25 @@ const FRAMED_VIEW = [
   "The character standing, seen from behind: back view. Full body.",
 ];
 
+/**
+ * 立ち姿の枠ごとに書く、体型の文がない人物(18歳未満や、年齢の分からない人物)の文。位置と向きだけだと、
+ * 立ち姿が枠からずれて描かれることが、体型の文がある人物より多かった
+ */
+const FRAMED_ONE = "Exactly one person in this area, standing in its center, the whole body from the top of the head to the shoes, with white space on both sides.";
+
 /** タイトルの帯を除いた、絵を描く所 */
 const underTitle = ([y0, x0, y1, x1]: Box1000): Box1000 => [y0 + FRAME_TITLE_H, x0, y1, x1];
 
 /**
  * 下絵の上に描くときの区画(表情が1つ以上あるとき)。cells は枠、ほかはプロンプトで伝える絵の位置。
  * 立ち姿の枠は区画の幅いっぱいにとる(長い髪や広がった裾が切れないように)。
- * 備考がないときも、備考1つ分の列を白いまま空けておく(blank)。左右の2列だけにすると、「販売用に作る」のモデルが
- * 枠を無視して描き、頭が切れたり、正面の枠に側面が入ったりした。列を空けるだけでは足りず、空いた列の位置も伝えると、そろった。
- * wide は、列を空けない前の配置(v0.9.5 まで)
+ * 表情9つと備考4つの枠を、使わなくてもいつも取っておく。枠の数で配置が変わると、「販売用に作る」のモデルが枠を無視して描き、
+ * 頭が切れたり、正面の枠に側面が入ったりする配置があった。使わない枠は、線だけ描き、空白だと位置も伝える(blanks)。
  */
-function frameLayout(nExp: number, given: number, wide = false) {
-  const empty = !given && !wide;
-  const nDetail = empty ? 1 : given;
-  const b = layout2Boxes(nExp, nDetail);
+function frameLayout(nExp: number, given: number) {
+  const b = layout2Boxes(Math.max(EXP_SLOTS, nExp), MAX_DETAILS);
   const vx = Math.round((b.face[3] + b.views[0][1]) / 2);
-  const right = nDetail ? b.detail[0][1] - 8 : 996;
+  const right = b.detail[0][1] - 8;
   const move = (dx: number) => ([y0, x0, y1, x1]: Box1000): Box1000 => [y0, x0 + dx, y1, x1 + dx];
   const faceCell = narrowBox([b.views[0][0] - 4, 14, b.face[2], vx - 10], FACE_CELL);
   const step = (right - vx - 8) / 3;
@@ -620,10 +638,13 @@ function frameLayout(nExp: number, given: number, wide = false) {
   const expCells = b.exp.map(move(Math.round((vx + right - b.views[0][1] - b.views[b.views.length - 1][3]) / 2)));
   const h = Math.min(DETAIL_H, ...b.detail.map((d) => d[2] - d[0]));
   const detailCells = b.detail.map(([, x0, , x1], i): Box1000 => [16 + i * (h + 8), x0, 16 + i * (h + 8) + h, x1]);
+  // 横に長い枠を伝えると同じ顔が並ぶので、絵の位置は顔の比までにする
+  const faces = expCells.map((e) => narrowBox(underTitle(e), FACE_RATIO));
+  const details = detailCells.map(underTitle);
   return {
     vx,
     right,
-    cells: { face: faceCell, views: viewCells, exp: expCells, detail: empty ? [] : detailCells },
+    cells: { face: faceCell, views: viewCells, exp: expCells.slice(0, nExp), detail: detailCells.slice(0, given), blank: [...expCells.slice(nExp), ...detailCells.slice(given)] },
     face: underTitle(faceCell),
     text: b.text,
     views: viewCells.map((v): Box1000 => {
@@ -631,10 +652,10 @@ function frameLayout(nExp: number, given: number, wide = false) {
       const half = Math.min(75, (x1 - x0) / 2 - 3);
       return [y0 + 4, Math.round((x0 + x1) / 2 - half), y1 - 4, Math.round((x0 + x1) / 2 + half)];
     }),
-    // 横に長い枠を伝えると同じ顔が並ぶので、絵の位置は顔の比までにする
-    exp: expCells.map((e) => narrowBox(underTitle(e), FACE_RATIO)),
-    detail: empty ? [] : detailCells.map(underTitle),
-    blank: empty ? ([16, right + 8, 980, 990] as Box1000) : undefined,
+    exp: faces.slice(0, nExp),
+    detail: details.slice(0, given),
+    blankFaces: faces.slice(nExp),
+    blankDetails: details.slice(given),
   };
 }
 
@@ -643,18 +664,18 @@ function frameLayout(nExp: number, given: number, wide = false) {
  * 区画の間が空いていると、そこに立ち姿が1人増えることがあった。言葉で「線で区切る」「何も描かない」と伝えても、
  * 線が出たり出なかったりし、余計な人も描かれたので、描けない所を先に決めておく
  */
-export function sheetFrame(sheet: SheetOptions, text: string[], wide = false): SheetFrame {
+export function sheetFrame(sheet: SheetOptions, text: string[]): SheetFrame {
   const exps = sheet.expressions.filter((e) => trimDot(e.en));
   const details = usedDetails(sheet);
-  const b = frameLayout(exps.length, details.length, wide);
+  const b = frameLayout(exps.length, details.length);
   const faceY = Math.round((b.face[2] + b.text[0]) / 2);
   const viewsY = Math.round((b.cells.views[0][2] + b.cells.exp[0][0]) / 2);
   const lines: SheetFrame["lines"] = [
     [b.vx, 4, b.vx, 996],
     [4, faceY, b.vx, faceY],
     [b.vx, viewsY, b.right, viewsY],
+    [b.right, 4, b.right, 996],
   ];
-  if (b.right < 996) lines.push([b.right, 4, b.right, 996]);
   const rows = text.filter((l) => l.trim()).map((l): [string, string] => {
     const i = l.indexOf("：");
     return i < 0 ? ["", l] : [l.slice(0, i), l.slice(i + 1)];
@@ -668,6 +689,7 @@ export function sheetFrame(sheet: SheetOptions, text: string[], wide = false): S
   return {
     lines,
     cells,
+    blanks: b.cells.blank,
     table: { box: [faceY + 14, 14, 982, b.vx - 10], rows },
     boxes: cells.map(({ box }): Box1000 => {
       const [y0, x0, y1, x1] = underTitle(box);
@@ -684,9 +706,9 @@ const REDRAW_INSET = 8;
 /**
  * 下絵の上に描いたシートの一部を描き直すとき、範囲を枠の内側にそろえる(枠線とタイトルを消さないように)。
  * 下絵のないシート、表情や細部の数を変えたとき、表のように枠の外を選んだときは undefined(選んだ範囲をそのまま描き直す)。
- * sharp は、境目をぼかさずに重ねてよいか(どの範囲もマスいっぱいのとき)。wide は、右端に白い列のない前の下絵のシートか
+ * sharp は、境目をぼかさずに重ねてよいか(どの範囲もマスいっぱいのとき)
  */
-export function framedRedraw(rev: Revision, revisions: Revision[], sheet: SheetOptions, boxes: Box1000[]): { boxes: Box1000[]; sharp: boolean; wide: boolean } | undefined {
+export function framedRedraw(rev: Revision, revisions: Revision[], sheet: SheetOptions, boxes: Box1000[]): { boxes: Box1000[]; sharp: boolean } | undefined {
   let src: Revision | undefined = rev;
   for (let i = 0; src?.method === "redraw" && i < revisions.length; i++) {
     const parent: string | undefined = src.parentId;
@@ -696,23 +718,17 @@ export function framedRedraw(rev: Revision, revisions: Revision[], sheet: SheetO
   if (!src || !nExp || src.layout !== 2 || src.engine !== "moss" || !src.prompt.startsWith("{")) return undefined;
   // 描いたときの表情と細部の位置が、下絵の位置と同じか
   const nDetail = usedDetails(sheet).length;
-  let wide = false;
   const [w, h] = engineOf("moss").drawSize(...SHEET_SIZE);
   try {
     const items = (JSON.parse(src.prompt) as { items: LayoutItem[] }).items;
     const drawn = JSON.stringify([...items.filter((x) => x.label === "character").slice(4), ...items.filter(isDetailItem)].map((x) => x.bbox));
-    const fits = (old: boolean) => {
-      const at = frameLayout(nExp, nDetail, old);
-      return drawn === JSON.stringify([...at.exp, ...at.detail].map((b) => pixelBox(b, w, h)));
-    };
-    if (!fits(false)) {
-      if (nDetail || !fits(true)) return undefined;
-      wide = true;
-    }
+    const at = frameLayout(nExp, nDetail);
+    // 前の配置の下絵(v0.9.6 まで)のシートも、ここで外れる
+    if (drawn !== JSON.stringify([...at.exp, ...at.detail].map((b) => pixelBox(b, w, h)))) return undefined;
   } catch {
     return undefined;
   }
-  const cells = sheetFrame(sheet, [], wide).boxes;
+  const cells = sheetFrame(sheet, []).boxes;
   const out: { box: Box1000; full: boolean }[] = [];
   for (const [y0, x0, y1, x1] of boxes) {
     const before = out.length;
@@ -726,7 +742,7 @@ export function framedRedraw(rev: Revision, revisions: Revision[], sheet: SheetO
     if (out.length === before) return undefined;
   }
   const sharp = out.every((o) => o.full);
-  if (sharp) return { boxes: out.map((o) => o.box), sharp, wide };
+  if (sharp) return { boxes: out.map((o) => o.box), sharp };
   const inner = cells.map(([y0, x0, y1, x1]): Box1000 => [y0 + REDRAW_INSET, x0 + REDRAW_INSET, y1 - REDRAW_INSET, x1 - REDRAW_INSET]);
   return {
     boxes: out.map(({ box: [y0, x0, y1, x1] }): Box1000 => {
@@ -734,7 +750,6 @@ export function framedRedraw(rev: Revision, revisions: Revision[], sheet: SheetO
       return [Math.max(y0, a), Math.max(x0, b), Math.min(y1, c), Math.min(x1, d)];
     }),
     sharp,
-    wide,
   };
 }
 
@@ -777,7 +792,7 @@ function sheetPrompt2(given: SheetInput, engine: EngineDef): string {
   if (engine.id !== "moss" || input.references.length || input.base) return summary;
   const [w, h] = engine.drawSize(...SHEET_SIZE);
   const item = (box: Box1000, caption: string, label = "character") => ({ label, caption, bbox: pixelBox(box, w, h) });
-  const framed = input.frame ? frameLayout(exps.length, details.length, input.wide) : undefined;
+  const framed = input.frame ? frameLayout(exps.length, details.length) : undefined;
   const boxes = framed ?? layout2Boxes(exps.length, details.length);
   // 背の低い大人は、立ち姿の枠ごとにも頭身を書く(全体の文だけでは、高い頭身に描かれやすかった)
   const figure = input.adult?.match(/a (?:petite|compact) adult figure[^,]*, about [\d.]+ heads tall, a small head/)?.[0];
@@ -787,16 +802,18 @@ function sheetPrompt2(given: SheetInput, engine: EngineDef): string {
   const narrow = !sheet.notHuman && isNarrowShouldered(a.body);
   const shoulders = narrow ? ` Build: ${NARROW_SHOULDERS}.` : "";
   const build = `${input.adult && trimDot(a.body.en) ? ` Body proportions of this figure: ${trimDot(a.body.en)}.` : ""}${shoulders}`;
+  const lead = `${figure ? `The figure is ${figure}. ` : ""}${build.trim()}`.trim() || (sheet.notHuman ? "" : FRAMED_ONE);
   const text = (input.text ?? []).filter((l) => l.trim());
   const items = [
     item(narrow ? narrowBox(boxes.face, NARROW_FACE) : boxes.face, `Large head-and-shoulders portrait of the character with a neutral expression, facing the viewer.${shoulders}`),
     // 文字の枠。「」で囲むと、かぎかっこまで描かれた
-    ...(text.length && input.frame ? [item(sheetFrame(sheet, text, input.wide).table.box, "Ruled two-column profile table in Japanese, already filled in.", "text")] : []),
+    ...(text.length && input.frame ? [item(sheetFrame(sheet, text).table.box, "Ruled two-column profile table in Japanese, already filled in.", "text")] : []),
     ...(text.length && !input.frame ? [item(boxes.text, `Black Japanese text on white, left-aligned, one item per line, exactly: ${text.join(" / ")}`, "text")] : []),
-    ...L2.views.map((v, i) => item(narrow ? narrowBox(boxes.views[i], NARROW_VIEW) : boxes.views[i], input.frame ? `${figure ? `The figure is ${figure}. ` : ""}${build.trim()} ${FRAMED_VIEW[i]}`.replace(/ +/g, " ").trim() : `One single figure of ${standing}, ${v.en}.${build}`)),
+    ...L2.views.map((v, i) => item(narrow ? narrowBox(boxes.views[i], NARROW_VIEW) : boxes.views[i], input.frame ? `${lead} ${FRAMED_VIEW[i]}`.replace(/ +/g, " ").trim() : `One single figure of ${standing}, ${v.en}.${build}`)),
     ...boxes.exp.map((box, i) => item(box, `One single head-and-shoulders close-up of the same character with this expression only: ${exps[i]}.`)),
+    ...(framed?.blankFaces ?? []).map((box) => item(box, BLANK_AREA, "object")),
     ...boxes.detail.map((box, i) => input.frame ? item(box, `${trimDot(details[i].en)}. No text.`, "object") : item(box, `${trimDot(details[i].en)}, with the short Japanese caption ${details[i].ja.trim()} written below it.`, "object")),
-    ...(framed?.blank ? [item(framed.blank, BLANK_COLUMN, "object")] : []),
+    ...(framed?.blankDetails ?? []).map((box) => item(box, BLANK_AREA, "object")),
   ];
   return JSON.stringify({ summary: { caption: summary }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
 }

@@ -1,4 +1,4 @@
-import type { SheetOptions } from "../types";
+import type { Box1000, SheetOptions } from "../types";
 import type { ImageRequest } from "./comfy";
 import { FRAME_TITLE_H, SHEET_SIZE, sheetFrame } from "./sheet";
 
@@ -25,9 +25,10 @@ function cellText(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
 
 /**
  * シートの下絵(区切り線・プロフィールの表・空白)を PNG で作り、その上に描かせる依頼にする。
+ * fit は立ち姿の枠で、描いた後にはみ出しを確かめるのに使う。
  * 表情がないシートは、下絵の上に描くと立ち姿の足元が切れたので、下絵を使わない(undefined)
  */
-export async function sheetFrameRequest(sheet: SheetOptions, text: string[]): Promise<ImageRequest["redraw"]> {
+export async function sheetFrameRequest(sheet: SheetOptions, text: string[]): Promise<(NonNullable<ImageRequest["redraw"]> & { fit: Box1000[] }) | undefined> {
   if (!sheet.expressions.some((e) => e.en.trim())) return undefined;
   const f = sheetFrame(sheet, text);
   const [w, h] = SHEET_SIZE;
@@ -51,7 +52,7 @@ export async function sheetFrameRequest(sheet: SheetOptions, text: string[]): Pr
   }
   ctx.lineWidth = 2;
   ctx.textAlign = "center";
-  for (const { box, title } of f.cells) {
+  for (const { box, title } of [...f.cells, ...f.blanks.map((box) => ({ box, title: "" }))]) {
     const [x, y, cw, ch] = [X(box[1]), Y(box[0]), X(box[3]) - X(box[1]), Y(box[2]) - Y(box[0])];
     const th = Y(box[0] + FRAME_TITLE_H) - y;
     ctx.fillStyle = "#eef1f4";
@@ -84,5 +85,5 @@ export async function sheetFrameRequest(sheet: SheetOptions, text: string[]): Pr
   // ComfyUI では同じ名前が上書きされるので、中身で名前を変える(同時に作るほかのシートの下絵と混ざらない)
   let hash = 0x811c9dc5;
   for (const b of bytes) hash = Math.imul(hash ^ b, 0x01000193) >>> 0;
-  return { name: `frame-${hash.toString(16)}-${bytes.length}.png`, bytes, boxes: f.boxes, sharp: true };
+  return { name: `frame-${hash.toString(16)}-${bytes.length}.png`, bytes, boxes: f.boxes, sharp: true, fit: f.boxes.slice(1, 4) };
 }

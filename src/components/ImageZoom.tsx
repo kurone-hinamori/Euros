@@ -148,8 +148,10 @@ export function ImageZoom(props: {
 
   const label = (s: number) => (s === 0 ? "画面に合わせる" : s === 1 ? "等倍" : `${s}倍`);
 
+  // 画像や文字が選択されていると、押して動かしたときにブラウザの「選択したものを運ぶ」操作が始まり(禁止マークのカーソル)、
+  // 移動が途中で止まる。選択(styles.css の user-select)も運ぶ操作も起こさない
   return (
-    <div className="zoom" onClick={onClose}>
+    <div className="zoom" onClick={onClose} onDragStart={(e) => e.preventDefault()}>
       <div className="zoom-head" onClick={(e) => e.stopPropagation()}>
         {n > 1 && (
           <button title="前の画像(← キー)" aria-label="前の画像" onClick={() => onIndex((index - 1 + n) % n)}>
@@ -206,6 +208,7 @@ export function ImageZoom(props: {
           <div
             className="minimap-body"
             style={{ width: natural[0] * mm, height: natural[1] * mm }}
+            onMouseDown={(e) => e.preventDefault()}
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
               jump(e);

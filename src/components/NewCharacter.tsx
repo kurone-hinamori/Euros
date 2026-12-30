@@ -226,6 +226,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
           seed,
           references: used.map((x) => ({ name: comfyName(x), bytes: x.bytes })),
           redraw: useFrame ? frame : undefined,
+          fit: useFrame ? frame?.fit : undefined,
           meta: { prompt, negative, seed, references: used.map((x) => x.id) },
         };
       },
