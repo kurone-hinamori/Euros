@@ -1,4 +1,4 @@
-import type { Appearance, AppearanceKey, Box1000, Expression, Figure, Profile, ReferenceImage, Revision, SheetDetail, SheetLayout, SheetOptions } from "../types";
+import type { Appearance, AppearanceKey, BodyShape, Box1000, Expression, Figure, Profile, ReferenceImage, Revision, SheetDetail, SheetLayout, SheetOptions } from "../types";
 import { APPEARANCE_KEYS, SHEET_LAYOUT } from "../types";
 import { DEFAULT_NEGATIVE, type EngineDef, engineOf } from "./comfy";
 
@@ -78,6 +78,11 @@ export const appearanceText = (a: Appearance) =>
   APPEARANCE_KEYS.filter((k) => a[k].en.trim())
     .map((k) => `${EN_LABEL[k]}: ${trimDot(a[k].en)}.`)
     .join(" ");
+
+/** 「none」「no hair」のように、ないと書いてある項目か */
+const isNone = (en: string) => /^(?:none|nothing|n\/a|not applicable|no [a-z]+)$/i.test(trimDot(en));
+/** 人ではないキャラクターの外見。ない項目を「Hair: none」と書くと、かえって髪や服が描かれたので除く */
+const withoutNone = (a: Appearance): Appearance => Object.fromEntries(APPEARANCE_KEYS.map((k) => [k, isNone(a[k].en) ? { ...a[k], en: "" } : a[k]])) as Appearance;
 
 /** 構成 1 の区画(0〜1000 の [上, 左, 下, 右]) */
 const VIEWS: { box: Box1000; en: string }[] = [
@@ -200,6 +205,12 @@ export function sheetRegions(rev: Revision, revisions: Revision[]): { label: str
       Math.min(1000, Math.round(((x1 + w / 2) * 1000) / w) + PAD),
     ];
     const [face, front, side, back, ...exp] = items.filter((x) => x.label === "character").map((x) => box(x.bbox));
+    // 形に合わせて小さくした三面図の枠(shapedView)は、マスの全体を選べるように、顔の枠と同じ高さから広げる
+    for (const v of [front, side, back]) {
+      if (exp.length && v[0] > face[0] + 20) [v[0], v[2]] = [face[0], v[0] + v[2] - face[0]];
+      const [half, cx] = [(side[3] - side[1]) / 2, (v[1] + v[3]) / 2];
+      if (v[3] - v[1] < half * 2) [v[1], v[3]] = [Math.round(cx - half), Math.round(cx + half)];
+    }
     const text = items.find((x) => x.label === "text");
     // v0.7.1 までのシート(立ち姿の枠が広い)は、決まった位置
     if (!exp.length || front[3] - front[1] > 200) return REGIONS[2];
@@ -368,6 +379,8 @@ export interface SheetInput {
   bodyWear?: boolean;
   /** 大人だと伝える文(adultText)。空なら書かない */
   adult?: string;
+  /** 人ではないキャラクターの形(構成 2 の立ち姿の枠の形を決める) */
+  body?: BodyShape;
   /** 構成 2 で左下に描かせるプロフィールの文字(profileLines) */
   text?: string[];
   /** 線と表の下絵(sheetFrame)の上に描くか */
@@ -497,16 +510,21 @@ function layout2Text(input: SheetInput): { lines: string[]; exps: string[]; deta
   const text = (input.text ?? []).filter((l) => l.trim());
   // 下絵に、表情と備考の枠をいつも同じ数だけ取ってあるか
   const slots = !!input.frame && exps.length > 0;
+  // 人ではないキャラクターに「頭と肩」「立ち姿」と書くと、球の下に体や手足が描き足された
+  const thing = input.sheet.notHuman;
+  const portrait = thing ? "close-up" : "head-and-shoulders close-up";
+  const below = thing ? "Below the three views" : "Below the standing figures";
+  const face = thing ? "character" : "face";
   const lines = [
-    "Top left: a large head-and-shoulders portrait of the character with a neutral expression, facing the viewer.",
+    `Top left: a large ${thing ? "close-up" : "head-and-shoulders portrait"} of the character with a neutral expression, facing the viewer.`,
     text.length && input.frame ? "Bottom left: a small ruled two-column profile table in Japanese, already filled in. Thin gray lines separate the sections." : "",
     text.length && !input.frame ? `Bottom left: a profile text block in clean black Japanese text on white, left-aligned, one item per line, written exactly as follows:\n${text.join("\n")}` : "",
     // いまのシートを参照して直すときは、そのシートの向きのまま描かせる
-    `${details.length || slots ? "Top center" : "Top right"}: exactly three full-body standing figures, one per view, side by side at the same scale and height — ${input.frame ? FRAMED_VIEWS : `front view, ${input.base ? "side view" : SIDE_VIEW}, back view`}.`,
+    `${details.length || slots ? "Top center" : "Top right"}: ${thing ? "the whole character drawn exactly three times" : "exactly three full-body standing figures"}, one per view, side by side at the same scale and height — ${input.frame ? (thing ? THING_VIEWS : FRAMED_VIEWS) : `front view, ${input.base ? "side view" : thing ? THING_SIDE : SIDE_VIEW}, back view`}.${thing ? ` It keeps exactly the body shape described below, with nothing added to it.${input.body?.form === "quadruped" ? ` ${ON_ALL_FOURS}` : ""}` : ""}`,
     slots && exps.length < EXP_SLOTS
-      ? `Below the standing figures: a three-by-three grid of boxes. The first ${exps.length} hold one head-and-shoulders close-up of the same face each, with a different expression, ${slotLayout(exps)}. The other boxes are empty blank white, nothing is drawn there.`
+      ? `${below}: a three-by-three grid of boxes. The first ${exps.length} hold one ${portrait} of the same ${face} each, with a different expression, ${slotLayout(exps)}. The other boxes are empty blank white, nothing is drawn there.`
       : exps.length
-      ? `${details.length || slots ? "Below the standing figures" : "Bottom right"}: a grid of exactly ${exps.length} head-and-shoulders close-ups of the same face, each with a different expression, ${expressionLayout(exps)}.`
+      ? `${details.length || slots ? below : "Bottom right"}: a grid of exactly ${exps.length} ${portrait}s of the same ${face}, each with a different expression, ${expressionLayout(exps)}.`
       : "",
     slots && details.length && details.length < MAX_DETAILS
       ? `Far right column: a column of ${MAX_DETAILS} boxes. The top ${details.length} hold close-up detail drawings of parts to check, from top to bottom: ${details.map((d) => trimDot(d.en)).join("; ")}. The boxes below are empty blank white, nothing is drawn there.`
@@ -618,6 +636,41 @@ const FRAMED_VIEW = [
  */
 const FRAMED_ONE = "Exactly one person in this area, standing in its center, the whole body from the top of the head to the shoes, with white space on both sides.";
 
+/** 人ではないキャラクターの三面図の向き。鼻やつま先、立っていることは書かない */
+const THING_SIDE = "side view in strict profile facing left";
+const THING_VIEWS = `the LEFT one is the front view (face toward the viewer), the MIDDLE one is the ${THING_SIDE}, the RIGHT one is the back view`;
+const THING_VIEW = ["seen straight from the front, facing the viewer", "seen from the side: strict profile facing left", "seen from behind: back view"];
+
+/** 四足の立ち方。書かないと、二本足で立つ獣人になることがあった */
+const ON_ALL_FOURS = "A four-legged animal standing on all four legs with a horizontal back, never upright on two legs.";
+
+/** 人ではないキャラクターの、全身の横の長さ(高さとの比)。二足と、形が決まっていないときは undefined(縦長の枠のまま) */
+function bodyRatio(body: BodyShape | undefined): number | undefined {
+  if (!body || body.form === "biped_monster") return undefined;
+  const { width, depth, length, height } = body.size;
+  const wide = body.form === "quadruped" ? length : Math.max(width ?? 0, depth ?? 0);
+  const ratio = body.form !== "sphere" && wide && height ? wide / height : body.form === "quadruped" ? 1.4 : 1;
+  return Math.min(2.5, Math.max(0.4, ratio));
+}
+
+/**
+ * 三面図の枠を、キャラクターの形に合わせる(枠の中央に、線から少し離して置く)。
+ * 縦長の枠のままだと、「手足はない」と書いても、枠を埋めるように球の下に体と足が描かれた
+ */
+function shapedView([y0, x0, y1, x1]: Box1000, view: number, body: BodyShape | undefined): Box1000 {
+  const ratio = bodyRatio(body);
+  if (!ratio) return [y0, x0, y1, x1];
+  const px = SHEET_SIZE[0] / SHEET_SIZE[1];
+  const height = Math.min(y1 - y0, ((x1 - x0) * 0.94 * px) / ratio);
+  // 四足は、正面と背面では横に短い
+  const width = ((height * ratio) / px) * (body?.form === "quadruped" && view !== 1 ? Math.min(1, 0.8 / ratio) : 1);
+  const [cy, cx] = [(y0 + y1) / 2, (x0 + x1) / 2];
+  return [Math.round(cy - height / 2), Math.round(cx - width / 2), Math.round(cy + height / 2), Math.round(cx + width / 2)];
+}
+
+/** 形に合わせた三面図の、上下に少し余分に描かせる幅(耳や影が切れないように) */
+const VIEW_MARGIN = 15;
+
 /** タイトルの帯を除いた、絵を描く所 */
 const underTitle = ([y0, x0, y1, x1]: Box1000): Box1000 => [y0 + FRAME_TITLE_H, x0, y1, x1];
 
@@ -664,7 +717,7 @@ function frameLayout(nExp: number, given: number) {
  * 区画の間が空いていると、そこに立ち姿が1人増えることがあった。言葉で「線で区切る」「何も描かない」と伝えても、
  * 線が出たり出なかったりし、余計な人も描かれたので、描けない所を先に決めておく
  */
-export function sheetFrame(sheet: SheetOptions, text: string[]): SheetFrame {
+export function sheetFrame(sheet: SheetOptions, text: string[], body?: BodyShape): SheetFrame {
   const exps = sheet.expressions.filter((e) => trimDot(e.en));
   const details = usedDetails(sheet);
   const b = frameLayout(exps.length, details.length);
@@ -691,9 +744,13 @@ export function sheetFrame(sheet: SheetOptions, text: string[]): SheetFrame {
     cells,
     blanks: b.cells.blank,
     table: { box: [faceY + 14, 14, 982, b.vx - 10], rows },
-    boxes: cells.map(({ box }): Box1000 => {
+    boxes: cells.map(({ box }, i): Box1000 => {
       const [y0, x0, y1, x1] = underTitle(box);
-      return [y0 + 2, x0 + 2, y1 - 2, x1 - 2];
+      const all: Box1000 = [y0 + 2, x0 + 2, y1 - 2, x1 - 2];
+      // 形に合わせて小さくした三面図の、上下の余りには描かせない(四足では、余りに顔が描き足された)
+      if (!sheet.notHuman || i < 1 || i > 3 || !bodyRatio(body)) return all;
+      const [t, , b2] = shapedView(b.views[i - 1], i - 1, body);
+      return [Math.max(all[0], t - VIEW_MARGIN), all[1], Math.min(all[2], b2 + VIEW_MARGIN), all[3]];
     }),
   };
 }
@@ -708,7 +765,7 @@ const REDRAW_INSET = 8;
  * 下絵のないシート、表情や細部の数を変えたとき、表のように枠の外を選んだときは undefined(選んだ範囲をそのまま描き直す)。
  * sharp は、境目をぼかさずに重ねてよいか(どの範囲もマスいっぱいのとき)
  */
-export function framedRedraw(rev: Revision, revisions: Revision[], sheet: SheetOptions, boxes: Box1000[]): { boxes: Box1000[]; sharp: boolean } | undefined {
+export function framedRedraw(rev: Revision, revisions: Revision[], sheet: SheetOptions, boxes: Box1000[], body?: BodyShape): { boxes: Box1000[]; sharp: boolean } | undefined {
   let src: Revision | undefined = rev;
   for (let i = 0; src?.method === "redraw" && i < revisions.length; i++) {
     const parent: string | undefined = src.parentId;
@@ -728,7 +785,7 @@ export function framedRedraw(rev: Revision, revisions: Revision[], sheet: SheetO
   } catch {
     return undefined;
   }
-  const cells = sheetFrame(sheet, []).boxes;
+  const cells = sheetFrame(sheet, [], body).boxes;
   const out: { box: Box1000; full: boolean }[] = [];
   for (const [y0, x0, y1, x1] of boxes) {
     const before = out.length;
@@ -773,13 +830,13 @@ export const canFrame = (engine: EngineDef, input: Pick<SheetInput, "references"
 function sheetPrompt2(given: SheetInput, engine: EngineDef): string {
   const input = given.frame && !canFrame(engine, given) ? { ...given, frame: false } : given;
   const { sheet } = input;
-  const a = sheet.notHuman || input.appearance.outfit.en.trim() ? input.appearance : { ...input.appearance, outfit: input.bodyWear ? bodyWear(/\bman\b/.test(input.adult ?? "")) : PLAIN_CLOTHES };
+  const a = sheet.notHuman ? withoutNone(input.appearance) : input.appearance.outfit.en.trim() ? input.appearance : { ...input.appearance, outfit: input.bodyWear ? bodyWear(/\bman\b/.test(input.adult ?? "")) : PLAIN_CLOTHES };
   if (engine.id === "moss" && input.base) return mossEditPrompt2(input);
   const who = sheet.notHuman ? "one and the same non-human character (not a human, draw it exactly as described, no people, no hands holding it)" : "one and the same character";
   const { lines, exps, details } = layout2Text(input);
   const summary = [
     referenceLead(input.references, engine, input.base),
-    trimDot(input.style) ? `${trimDot(input.sheet.notHuman ? styleWithoutFace(input.style) : input.style)}.` : "",
+    trimDot(input.style) ? `${trimDot(input.sheet.notHuman ? styleForThings(input.style) : input.style)}.` : "",
     `Character design reference sheet on a plain white background, showing ${who}, divided into clearly separated sections.`,
     ...lines,
     `Character: ${input.adult ? `${input.adult}. ` : ""}${appearanceText(a)}`,
@@ -805,12 +862,14 @@ function sheetPrompt2(given: SheetInput, engine: EngineDef): string {
   const lead = `${figure ? `The figure is ${figure}. ` : ""}${build.trim()}`.trim() || (sheet.notHuman ? "" : FRAMED_ONE);
   const text = (input.text ?? []).filter((l) => l.trim());
   const items = [
-    item(narrow ? narrowBox(boxes.face, NARROW_FACE) : boxes.face, `Large head-and-shoulders portrait of the character with a neutral expression, facing the viewer.${shoulders}`),
+    item(narrow ? narrowBox(boxes.face, NARROW_FACE) : boxes.face, sheet.notHuman ? "Large close-up of the character with a neutral expression, facing the viewer." : `Large head-and-shoulders portrait of the character with a neutral expression, facing the viewer.${shoulders}`),
     // 文字の枠。「」で囲むと、かぎかっこまで描かれた
     ...(text.length && input.frame ? [item(sheetFrame(sheet, text).table.box, "Ruled two-column profile table in Japanese, already filled in.", "text")] : []),
     ...(text.length && !input.frame ? [item(boxes.text, `Black Japanese text on white, left-aligned, one item per line, exactly: ${text.join(" / ")}`, "text")] : []),
-    ...L2.views.map((v, i) => item(narrow ? narrowBox(boxes.views[i], NARROW_VIEW) : boxes.views[i], input.frame ? `${lead} ${FRAMED_VIEW[i]}`.replace(/ +/g, " ").trim() : `One single figure of ${standing}, ${v.en}.${build}`)),
-    ...boxes.exp.map((box, i) => item(box, `One single head-and-shoulders close-up of the same character with this expression only: ${exps[i]}.`)),
+    ...L2.views.map((v, i) => sheet.notHuman ? item(shapedView(boxes.views[i], i, input.body), `The whole character, ${THING_VIEW[i]}. Only the body shape described, nothing added to it.${input.body?.form === "quadruped" ? ` ${ON_ALL_FOURS}` : ""}`) : item(narrow ? narrowBox(boxes.views[i], NARROW_VIEW) : boxes.views[i], input.frame ? `${lead} ${FRAMED_VIEW[i]}`.replace(/ +/g, " ").trim() : `One single figure of ${standing}, ${v.en}.${build}`)),
+    ...boxes.exp.map((box, i) => item(box, sheet.notHuman
+        ? `One single close-up of the same character${trimDot(a.face.en) ? `, with the same face (${trimDot(a.face.en)})` : ""} in the same materials and colors as the large close-up at the top left; only the expression changes: ${exps[i]}.`
+        : `One single head-and-shoulders close-up of the same character with this expression only: ${exps[i]}.`)),
     ...(framed?.blankFaces ?? []).map((box) => item(box, BLANK_AREA, "object")),
     ...boxes.detail.map((box, i) => input.frame ? item(box, `${trimDot(details[i].en)}. No text.`, "object") : item(box, `${trimDot(details[i].en)}, with the short Japanese caption ${details[i].ja.trim()} written below it.`, "object")),
     ...(framed?.blankDetails ?? []).map((box) => item(box, BLANK_AREA, "object")),

@@ -205,7 +205,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
     if (!sh) return;
     const text = profileLines(profile, normalizeFigure(figure), sh.notHuman);
     const [width, height] = SHEET_SIZE;
-    const frame = await sheetFrameRequest(sh, text).catch(() => undefined);
+    const frame = await sheetFrameRequest(sh, text, normalizeFigure(figure)?.body).catch(() => undefined);
     // 1枚ずつ seed を変えて順に作り、できた順に候補に足す(最初の1枚を選んでおく)
     const start = candidates.length;
     await job.runMany(
@@ -215,7 +215,7 @@ export function NewCharacter(props: { settings: Settings; onCreated: (id: string
         const used = def.canReference(models) ? refs : [];
         const adult = adultText(profile, normalizeFigure(figure), sh.notHuman, style, a.height, a.body);
         const useFrame = !!frame && canFrame(def, { references: used, layout: SHEET_LAYOUT });
-        const prompt = sheetPrompt({ frame: useFrame, style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text, adult, bodyWear: bodyWearOk(adult, profile, a, style, sh) }, def);
+        const prompt = sheetPrompt({ frame: useFrame, style, appearance: a, sheet: sh, references: used, layout: SHEET_LAYOUT, text, adult, body: normalizeFigure(figure)?.body, bodyWear: bodyWearOk(adult, profile, a, style, sh) }, def);
         const negative = def.negative ? sheetNegative(sh, SHEET_LAYOUT, adult, style) : "";
         const seed = randomSeed();
         return {

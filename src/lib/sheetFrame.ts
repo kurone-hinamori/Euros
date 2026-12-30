@@ -1,4 +1,4 @@
-import type { Box1000, SheetOptions } from "../types";
+import type { BodyShape, Box1000, SheetOptions } from "../types";
 import type { ImageRequest } from "./comfy";
 import { FRAME_TITLE_H, SHEET_SIZE, sheetFrame } from "./sheet";
 
@@ -28,9 +28,9 @@ function cellText(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
  * fit は立ち姿の枠で、描いた後にはみ出しを確かめるのに使う。
  * 表情がないシートは、下絵の上に描くと立ち姿の足元が切れたので、下絵を使わない(undefined)
  */
-export async function sheetFrameRequest(sheet: SheetOptions, text: string[]): Promise<(NonNullable<ImageRequest["redraw"]> & { fit: Box1000[] }) | undefined> {
+export async function sheetFrameRequest(sheet: SheetOptions, text: string[], body?: BodyShape): Promise<(NonNullable<ImageRequest["redraw"]> & { fit: Box1000[] }) | undefined> {
   if (!sheet.expressions.some((e) => e.en.trim())) return undefined;
-  const f = sheetFrame(sheet, text);
+  const f = sheetFrame(sheet, text, body);
   const [w, h] = SHEET_SIZE;
   const X = (v: number) => Math.round((v * w) / 1000);
   const Y = (v: number) => Math.round((v * h) / 1000);

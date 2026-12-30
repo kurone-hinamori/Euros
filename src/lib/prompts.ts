@@ -1,5 +1,5 @@
 import type { Appearance, AppearanceField, AppearanceKey, Figure, Profile, Settings, SheetDetail } from "../types";
-import { APPEARANCE_KEYS, APPEARANCE_LABEL } from "../types";
+import { APPEARANCE_KEYS, APPEARANCE_LABEL, BODY_FORMS } from "../types";
 import { chat, chatJson } from "./ollama";
 import { normalizeFigure } from "./figure";
 import { MAX_DETAILS } from "./sheet";
@@ -67,13 +67,14 @@ export async function structureCharacter(s: Settings, input: { description: stri
 ${FIELD_GUIDE}
   outfit は服装の全体(上着・下・靴まで。鎧やマントもここ)、accessories は身に着けている小物(髪飾り・眼鏡・鞄など)、equipment は手に持つ装備品(剣・杖・弓・盾・銃・道具など。複数なら全部)。equipment には物の見た目だけを書き、どちらの手に持つかなどの持ち方は書かない(シートでは装備品を単体で描くため)。
 - notHuman:人ではない(ロボット・動物・物など)なら true。人の姿をした人外(獣耳の人やアンドロイドなど)は false。
+- bodyForm:人ではないときの、全身の形。シートの枠の形を決めるのに使う。sphere(ほぼ球で、手足がない)、blob(スライムのような不定形)、quadruped(四足の動物や怪物)、biped_monster(二本足で立つ怪物やロボット)、object(機械・道具など、手足のない球ではない物)から選ぶ。人なら none。
 - details:シートの備考に拡大して描く、絵を描く人が確かめたい細部を 2〜${MAX_DETAILS} 個(髪飾り、校章、服の模様やラインの入り方、靴、武器の柄など、全身の絵では小さくて分かりにくい所)。ja は絵に添える短い日本語(10文字程度。かぎかっこは付けない)、en は描くものの英語("close-up of ..." の形で、色・形・模様を具体的に)。
 
 ${EN_RULES}
 ${JA_RULES}`;
   const refs = input.references.length ? `\n\n参照画像が ${input.references.length} 枚あります(${input.references.join("、")})。画像は見えないので、説明文だけから整理してください。` : "";
   const user = `${input.name.trim() ? `名前:${input.name.trim()}\n` : ""}説明:\n${input.description.trim()}${refs}`;
-  const out = await chatJson<Structured>(s, {
+  const out = await chatJson<Structured & { bodyForm?: string }>(s, {
     messages: [
       { role: "system", content: system },
       { role: "user", content: user },
@@ -84,10 +85,11 @@ ${JA_RULES}`;
         profile: { type: "object", properties: Object.fromEntries(PROFILE_KEYS.map((k) => [k, { type: "string" }])), required: [...PROFILE_KEYS] },
         appearance: appearanceSchema,
         notHuman: { type: "boolean" },
+        bodyForm: { type: "string", enum: ["none", ...BODY_FORMS] },
         figure: { type: "object", properties: Object.fromEntries(FIGURE_KEYS.map((k) => [k, { type: "number" }])), required: [...FIGURE_KEYS] },
         details: { type: "array", items: { type: "object", properties: { ja: { type: "string" }, en: { type: "string" } }, required: ["ja", "en"] } },
       },
-      required: ["profile", "appearance", "notHuman", "figure", "details"],
+      required: ["profile", "appearance", "notHuman", "bodyForm", "figure", "details"],
     },
     signal,
   });
@@ -96,7 +98,7 @@ ${JA_RULES}`;
     appearance: cleanAppearance(out.appearance),
     notHuman: !!out.notHuman,
     // 0 やおかしい値は normalizeFigure が落とす
-    figure: normalizeFigure(out.figure),
+    figure: normalizeFigure({ ...out.figure, ...(out.notHuman ? { body: { form: out.bodyForm, size: {} } } : {}) }),
     details: (Array.isArray(out.details) ? out.details : [])
       .map((d) => ({ ja: String(d?.ja ?? "").trim().replace(/^[「『]|[」』]$/g, ""), en: String(d?.en ?? "").trim() }))
       .filter((d) => d.ja && d.en)
