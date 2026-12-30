@@ -6,7 +6,7 @@ import { EquipmentPicker } from "./EquipmentPicker";
 
 const KIND_LABEL: Record<ArtBox["kind"], string> = { character: "人物", object: "物", text: "文字" };
 
-/** 登録したものの、いまの名前(id から引く)。選んだあとに名前を変えても、いまの名前を見せる */
+/** 登録したものの、いまの名前(id から引く)。選んだあとに名前を変えても、いまの名前を見せる。id は種類によらず重ならない乱数(newId)なので、種類で分けない */
 export type LibNames = Record<string, string>;
 
 /** 枠の短い名前(下絵と一覧に出す)。装備品は [ ] に入れる */

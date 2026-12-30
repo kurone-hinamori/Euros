@@ -703,6 +703,9 @@ function resolveCharacter(b: ArtBox, cat: ArtCatalog, style = "", standing = fal
   return { appearance: appearance ? appearanceText(standing ? shortenHead(appearance) : appearance) : "", who, name: outfitName ? `${name}(${outfitName})` : name, problems: [] };
 }
 
+/** 英語で並べる(「A」「A; and B」「A; B; and C」) */
+const listEn = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join("; ")}; and ${l.at(-1)}`);
+
 /**
  * 枠の人物に持たせる、登録した装備品の説明(選んでいなければ en は空)。
  * 背負う・腰に差す・腕に付ける物もあるので、手に持つとは書かない。持ち方は「していること」に任せる
@@ -718,7 +721,7 @@ export function heldItems(b: ArtBox, cat: ArtCatalog): { en: string; names: stri
     else if (!text) problems.push(`装備品「${e.name}」に英語の説明がありません(左の「装備品」の画面で書けます)`);
     else parts.push(text);
   }
-  return { en: parts.length ? `Carrying this equipment: ${parts.join("; and ")}.` : "", names, problems };
+  return { en: parts.length ? `Carrying this equipment: ${listEn(parts)}.` : "", names, problems };
 }
 
 /** 枠ごとの説明を作る */
@@ -750,17 +753,21 @@ function backgroundText(a: Artwork, cat: ArtCatalog): string {
 /**
  * エンハンサーに渡す、全体の説明(画風・場面・背景と、誰が何をしているか)。
  * 外見は枠の説明に入れるので渡さない(書き直した文が、枠の外見と食い違わないように)。
- * 装備品も、持っていることだけを伝えて中身は渡さない。装備品を選んでいない作品では、装備品のことは何も書かない(「していること」に書いた物を、エンハンサーに消させないため)
+ * 装備品は、枠と同じ説明を渡す。中身を伏せたり、書き足しを禁じたりすると、「武器はない」「大きな荷物を背負う」などと書かれ、枠と食い違った。
+ * そのとき物の枠も渡す(「ほかに物はない」と書かれるため)。装備品を選んでいない作品では、どちらも渡さない(渡す文をこれまでと変えない)
  */
 export function enhancerInput(a: Artwork, cat: ArtCatalog): string {
   const boxes = resolveBoxes(a, cat);
+  const equipped = boxes.some((r) => r.box.equipment?.length);
+  const objects = equipped ? boxes.filter((r) => r.box.kind === "object").map((r) => r.caption) : [];
   const bg = backgroundText(a, cat);
   const who = boxes
     .filter((r) => r.box.kind === "character")
     .map((r) => {
       const c = r.box.character?.id ? cat.characters[r.box.character.id] : undefined;
       const person = c ? personWord(c) : textPerson(r.box.character, a.style);
-      return `${person}${trimDot(r.box.action.en) ? ` ${trimDot(r.box.action.en)}` : ""}${r.box.equipment?.length ? ", carrying equipment" : ""} (${placeOf(r.box.bbox).replace(/^placed /, "")})`;
+      const held = heldItems(r.box, cat).en;
+      return `${person}${trimDot(r.box.action.en) ? ` ${trimDot(r.box.action.en)}` : ""}${held ? `, ${held.charAt(0).toLowerCase()}${trimDot(held).slice(1)}` : ""} (${placeOf(r.box.bbox).replace(/^placed /, "")})`;
     });
   return [
     trimDot(a.style) ? `${trimDot(drawStyle(a))}.` : "",
@@ -769,7 +776,8 @@ export function enhancerInput(a: Artwork, cat: ArtCatalog): string {
     who.length ? `People: ${who.join("; ")}.` : "",
     // 服や髪を書き足すと、枠に入れた登録の外見と食い違った(黒い靴下など)
     who.length ? "Describe the setting, lighting, mood and the poses, but do not describe the people's hair, faces or clothing (they are specified separately)." : "",
-    boxes.some((r) => r.box.equipment?.length) ? "Do not describe the carried equipment and do not add any other weapons, props or held items (the equipment is specified separately)." : "",
+    objects.length ? `Objects: ${objects.join("; ")}.` : "",
+    equipped ? "Keep the equipment and the objects exactly as written here." : "",
   ]
     .filter(Boolean)
     .join(" ");

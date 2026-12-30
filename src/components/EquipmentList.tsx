@@ -129,7 +129,7 @@ function EquipmentEditor(props: {
   const [from, setFrom] = useState<EnSource>(() => sourceOf(appearance));
   /** 入れ替えた画像(null は外した、undefined は変えていない) */
   const [image, setImage] = useState<{ bytes: Uint8Array; ext: string; url: string } | null | undefined>();
-  const [busy, setBusy] = useState<"translate" | "generate" | "save" | "read" | null>(null);
+  const [busy, setBusy] = useState<"translate" | "generate" | "save" | "read" | "remove" | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   /** 説明から画像を作るときの画風と、似せる装備品 */
@@ -261,7 +261,17 @@ function EquipmentEditor(props: {
   };
 
   const remove = async () => {
-    if (!o) return;
+    if (!o || busy) return;
+    // 確かめ終わるまで、二重に押したり直したりできないようにする
+    setBusy("remove");
+    try {
+      await removeNow(o);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeNow = async (o: Equipment) => {
     const used = await listArtworks()
       .then((l) => artworksWith(l, o.id))
       .then((l) => (l.length ? `\nこの装備品を選んでいる作品が${l.length}件あります。選び直すまで描けなくなります:${l.slice(0, 5).map((a) => `「${a.title || "タイトルなし"}」`).join("")}${l.length > 5 ? "ほか" : ""}` : ""))
@@ -392,7 +402,7 @@ function EquipmentEditor(props: {
         <button className="primary" disabled={!!busy} onClick={() => void save()}>
           {busy === "save" ? "保存しています…" : busy === "translate" ? "英語に訳しています…" : busy === "generate" ? "画像を作っています…" : o ? "保存" : "登録する"}
         </button>
-        <button disabled={busy === "save" || busy === "generate"} onClick={() => void confirmLeave().then((ok) => ok && props.onClose())}>
+        <button disabled={busy === "save" || busy === "generate" || busy === "remove"} onClick={() => void confirmLeave().then((ok) => ok && props.onClose())}>
           やめる
         </button>
         <div style={{ flex: 1 }} />
@@ -402,7 +412,7 @@ function EquipmentEditor(props: {
               これを元に新しく登録
             </button>
             <button disabled={!!busy} onClick={() => void remove()}>
-              削除
+              {busy === "remove" ? "確かめています…" : "削除"}
             </button>
           </>
         )}

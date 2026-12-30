@@ -45,15 +45,23 @@ describe("装備品を持たせた作品", () => {
     for (const e of Object.values(engines)) expect(art.artworkPrompt(a, catalog(), e).prompt).toContain("Carrying this equipment: a silver bat; and a round wooden shield. Hair:");
   });
 
+  it("3つ以上は、最後だけ and でつなぐ", () => {
+    const c = catalog();
+    c.equipment.pouch = item("pouch", "革袋", "a leather pouch");
+    expect(art.heldItems(person({ equipment: hold("bat", "shield", "pouch") }), c).en).toBe("Carrying this equipment: a silver bat; a round wooden shield; and a leather pouch.");
+  });
+
   it("配役には、いまの名前を区切って残す", () => {
     expect(art.resolveBoxes(work(person({ outfit: { id: "o1" }, equipment: hold("bat", "shield") })), catalog())[0].name).toBe("主人公(鎧)・装備「金属バット」「木の盾+1」");
   });
 
-  it("エンハンサーには中身を渡さず、書き足さないように頼む", () => {
-    const text = art.enhancerInput(work(person({ equipment: hold("bat") })), catalog());
-    expect(text).not.toContain("silver bat");
-    expect(text).toContain("walking, carrying equipment (");
-    expect(text).toContain("do not add any other weapons");
+  it("エンハンサーに、装備品と物の枠を枠と同じ説明で渡す", () => {
+    const chest: ArtBox = { id: "b2", kind: "object", bbox: [600, 50, 900, 300], action: t("a chest") };
+    const text = art.enhancerInput(work(chest, person({ equipment: hold("bat") })), catalog());
+    expect(text).toContain("walking, carrying this equipment: a silver bat (in the center of the image).");
+    expect(text).toContain("Objects: a chest, placed at the bottom left corner of the image.");
+    // 装備品がなければ、物の枠があっても、渡す文はこれまでと同じ
+    expect(art.enhancerInput(work(chest, person()), catalog())).toBe(art.enhancerInput(work(person()), catalog()));
   });
 
   it("複製にも引き継ぎ、元の作品とは別に直せる", () => {

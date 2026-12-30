@@ -140,6 +140,19 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   const shownImg = art.images.find((i) => i.id === shown);
   const shownUrl = useFileUrl(art.id, shownImg?.file, "artworks");
 
+  /** 登録したものを読めなかった。古い内容で確かめ続けないように消す */
+  const failCatalog = (e: unknown) => {
+    setCatalog(null);
+    setCatalogError(`登録したキャラクター・衣装・装備品・背景を読めませんでした:${message(e)}`);
+  };
+
+  /** 描く・保存する前に読む。読めなければ、古い内容を消してエラーにする */
+  const readCatalog = (a: Artwork) =>
+    loadCatalog(a).catch((e: unknown) => {
+      failCatalog(e);
+      throw new Error("登録したものを読めませんでした。「配置」の「読み直す」を試してください。");
+    });
+
   // 選んだキャラクター・衣装・装備品・背景を読む(枠の問題と、下絵の背景のため)
   const usedIds = JSON.stringify([art.background.id, ...boxes.map((b) => [b.character?.id, b.outfit?.id, b.equipment?.map((x) => x.id)])]);
   useEffect(() => {
@@ -153,9 +166,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
       })
       .catch((e) => {
         if (!live) return;
-        // 古い内容で確かめ続けないように消す
-        setCatalog(null);
-        setCatalogError(`登録したキャラクター・衣装・装備品・背景を読めませんでした:${message(e)}`);
+        failCatalog(e);
       });
     return () => {
       live = false;
@@ -223,16 +234,18 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
 
   const translate = async (): Promise<Artwork | null> => {
     setBusy("translate");
+    let failed = "";
     try {
       // NSFW を使えない人物がいれば、訳す前に OFF にする(キャラクターの年齢は、いまの登録で確かめる)
-      const limited = art.nsfw ? limitNsfw(art, await loadCatalog(art)) : art;
+      const limited = art.nsfw ? limitNsfw(art, await readCatalog(art)) : art;
       if (limited !== art) setArt(limited);
       if (!needsTranslation(limited)) return limited;
+      failed = "英語に訳せませんでした:";
       const next = await translateArtwork(settings, limited);
       setArt(next);
       return next;
     } catch (e) {
-      setError(`英語に訳せませんでした:${message(e)}`);
+      setError(`${failed}${message(e)}`);
       return null;
     } finally {
       setBusy(null);
@@ -246,7 +259,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
     if (!a0) return;
     setBusy("generate");
     try {
-      const cat = await loadCatalog(a0);
+      const cat = await readCatalog(a0);
       setCatalog(cat);
       setCatalogFor(usedIds);
       setCatalogError("");
