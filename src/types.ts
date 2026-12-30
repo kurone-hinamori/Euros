@@ -408,6 +408,12 @@ export interface ArtSource {
   text?: ArtText;
 }
 
+/** 作品の人物に持たせる、登録した装備品(name は選んだときの名前) */
+export interface ArtEquipment {
+  id: string;
+  name: string;
+}
+
 /** 作品の中の枠。位置は 0〜1000 の [上, 左, 下, 右] */
 export interface ArtBox {
   id: string;
@@ -421,6 +427,8 @@ export interface ArtBox {
   };
   /** 人物の衣装。ないときはキャラクターの衣装のまま */
   outfit?: ArtSource;
+  /** 人物に持たせる、登録した装備品。ないときは何も持たせない(キャラクターの外見の装備品は使わない) */
+  equipment?: ArtEquipment[];
   /** 人物:していること・ポーズ・表情、物:何を描くか、文字:文字の見た目 */
   action: ArtText;
   /** 文字の枠に描く文字 */
@@ -441,7 +449,7 @@ export interface ArtImage {
   height: number;
   prompt: string;
   negative: string;
-  /** 描いたときの配役(枠の番号順に、人物の名前と衣装の名前) */
+  /** 描いたときの配役(枠の番号順に、人物の名前と、衣装・装備品の名前) */
   cast: string[];
   /** 描いたときの NSFW */
   nsfw: boolean;

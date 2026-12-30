@@ -4,11 +4,11 @@ import type { Appearance, Equipment, EquipmentCategory, Settings } from "../type
 import { EQUIPMENT_CATEGORIES, EQUIPMENT_CATEGORY_LABEL } from "../types";
 import { emptyAppearance, randomSeed, readReference } from "../lib/character";
 import { engineOf } from "../lib/comfy";
-import { createEquipment, setEquipmentImage } from "../lib/equipment";
+import { artworksWith, createEquipment, setEquipmentImage } from "../lib/equipment";
 import { equipmentShapeText, normalizeEquipmentShape, withEquipmentShape } from "../lib/figure";
 import { translateFields } from "../lib/prompts";
 import { EQUIPMENT_IMAGE_SIZE, STYLE_PRESETS, equipmentImageNegative, equipmentImagePrompt } from "../lib/sheet";
-import { deleteEquipment, listEquipment, loadFile, saveEquipment } from "../lib/storage";
+import { deleteEquipment, listArtworks, listEquipment, loadFile, saveEquipment } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
 import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
@@ -62,7 +62,7 @@ export function EquipmentList(props: { settings: Settings }) {
         </button>
       </header>
       <p className="muted small-text" style={{ marginTop: 0 }}>
-        武器・盾・杖など、手に持つ物を登録します。新規作成や編集の画面でキャラクターに持たせられます。持ち替えると新しい版のシートになるので、銅の剣から鉄の剣のような成長も版の履歴に残ります。
+        武器・盾・杖など、手に持つ物を登録します。新規作成や編集の画面でキャラクターに、作品の画面で人物の枠に持たせられます。持ち替えると新しい版のシートになるので、銅の剣から鉄の剣のような成長も版の履歴に残ります。
       </p>
       {error && <p className="error">{error}</p>}
 
@@ -129,7 +129,7 @@ function EquipmentEditor(props: {
   const [from, setFrom] = useState<EnSource>(() => sourceOf(appearance));
   /** 入れ替えた画像(null は外した、undefined は変えていない) */
   const [image, setImage] = useState<{ bytes: Uint8Array; ext: string; url: string } | null | undefined>();
-  const [busy, setBusy] = useState<"translate" | "generate" | "save" | "read" | null>(null);
+  const [busy, setBusy] = useState<"translate" | "generate" | "save" | "read" | "remove" | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   /** 説明から画像を作るときの画風と、似せる装備品 */
@@ -261,8 +261,22 @@ function EquipmentEditor(props: {
   };
 
   const remove = async () => {
-    if (!o) return;
-    const ok = await ask(`装備品「${o.name}」を削除しますか?\n保存先の .trash フォルダーに移します(そこから戻せます)。持たせたキャラクターは変わりません。`, { title: "削除", kind: "warning" });
+    if (!o || busy) return;
+    // 確かめ終わるまで、二重に押したり直したりできないようにする
+    setBusy("remove");
+    try {
+      await removeNow(o);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeNow = async (o: Equipment) => {
+    const used = await listArtworks()
+      .then((l) => artworksWith(l, o.id))
+      .then((l) => (l.length ? `\nこの装備品を選んでいる作品が${l.length}件あります。選び直すまで描けなくなります:${l.slice(0, 5).map((a) => `「${a.title || "タイトルなし"}」`).join("")}${l.length > 5 ? "ほか" : ""}` : ""))
+      .catch(() => "\n作品を読めなかったので、この装備品を選んでいる作品があるか分かりません。あれば、選び直すまで描けなくなります。");
+    const ok = await ask(`装備品「${o.name}」を削除しますか?\n保存先の .trash フォルダーに移します(そこから戻せます)。持たせたキャラクターは変わりません。${used}`, { title: "削除", kind: "warning" });
     if (!ok) return;
     try {
       await deleteEquipment(o.id);
@@ -388,7 +402,7 @@ function EquipmentEditor(props: {
         <button className="primary" disabled={!!busy} onClick={() => void save()}>
           {busy === "save" ? "保存しています…" : busy === "translate" ? "英語に訳しています…" : busy === "generate" ? "画像を作っています…" : o ? "保存" : "登録する"}
         </button>
-        <button disabled={busy === "save" || busy === "generate"} onClick={() => void confirmLeave().then((ok) => ok && props.onClose())}>
+        <button disabled={busy === "save" || busy === "generate" || busy === "remove"} onClick={() => void confirmLeave().then((ok) => ok && props.onClose())}>
           やめる
         </button>
         <div style={{ flex: 1 }} />
@@ -398,7 +412,7 @@ function EquipmentEditor(props: {
               これを元に新しく登録
             </button>
             <button disabled={!!busy} onClick={() => void remove()}>
-              削除
+              {busy === "remove" ? "確かめています…" : "削除"}
             </button>
           </>
         )}
