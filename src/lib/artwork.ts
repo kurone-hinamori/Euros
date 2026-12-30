@@ -1,11 +1,11 @@
-import type { Appearance, ArtBox, ArtImage, ArtText, ArtTextRole, Artwork, Background, Box1000, Character, NotosStory, Outfit, Settings, TimeOfDay } from "../types";
+import type { Appearance, ArtBox, ArtImage, ArtText, ArtTextRole, Artwork, Background, Box1000, Character, Equipment, NotosStory, Outfit, Settings, TimeOfDay } from "../types";
 import { placeText } from "./background";
 import { APPEARANCE_KEYS, APPEARANCE_LABEL, ARTWORK_SCHEMA_VERSION, ART_SIZE } from "../types";
 import { DEFAULT_NEGATIVE, type EngineDef } from "./comfy";
 import { chatJson } from "./ollama";
 import { wearOutfit } from "./outfits";
 import { STYLE_PRESETS, appearanceText, isLightNovel, styleForThings, styleNegative, styleWithoutFace } from "./sheet";
-import { listBackgrounds, listOutfits, loadCharacter, newId } from "./storage";
+import { listBackgrounds, listEquipment, listOutfits, loadCharacter, newId } from "./storage";
 
 // 作品:この背景で、このキャラが、この衣装で、こんなことをしている、を枠(BBOX)で組み立てて描く。
 // キャラクターは外見の英語を枠の説明に入れて描く(シートの画像を参照すると、シートの白い背景や並びまで写ったため)。
@@ -218,10 +218,11 @@ ${a.nsfw ? NSFW_RULE.on : NSFW_RULE.off}`,
 export interface ArtCatalog {
   characters: Record<string, Character>;
   outfits: Record<string, Outfit>;
+  equipment: Record<string, Equipment>;
   backgrounds: Record<string, Background>;
 }
 
-/** 作品が使う、登録したキャラクター・衣装・背景を読む。消えていたものは入れない */
+/** 作品が使う、登録したキャラクター・衣装・装備品・背景を読む。消えていたものは入れない */
 export async function loadCatalog(a: Artwork): Promise<ArtCatalog> {
   const ids = [...new Set(a.boxes.map((b) => b.character?.id).filter((x): x is string => !!x))];
   const characters: Record<string, Character> = {};
@@ -234,8 +235,10 @@ export async function loadCatalog(a: Artwork): Promise<ArtCatalog> {
   }
   const needOutfits = a.boxes.some((b) => b.outfit?.id);
   const outfits = needOutfits ? Object.fromEntries((await listOutfits()).map((o) => [o.id, o])) : {};
+  const needEquipment = a.boxes.some((b) => b.equipment?.length);
+  const equipment = needEquipment ? Object.fromEntries((await listEquipment()).map((e) => [e.id, e])) : {};
   const backgrounds = a.background.id ? Object.fromEntries((await listBackgrounds()).map((b) => [b.id, b])) : {};
-  return { characters, outfits, backgrounds };
+  return { characters, outfits, equipment, backgrounds };
 }
 
 // ---------------------------------------------------------------- 年齢による制限
@@ -391,6 +394,7 @@ function workFields(a: Artwork, cat: ArtCatalog): [string, string][] {
         [`${at}文字`, b.text ?? ""],
         [`${at}衣装${o ? `「${o.name}」` : ""}`, b.outfit?.id ? bothTexts(o?.outfit) : bothTexts(b.outfit?.text)],
         [`${at}衣装の小物`, b.outfit?.id ? bothTexts(o?.accessories) : ""],
+        ...(b.equipment ?? []).map((x): [string, string] => [`${at}装備品「${x.name}」`, bothTexts(cat.equipment[x.id]?.description)]),
       ];
     }),
   ];
@@ -658,7 +662,7 @@ function resolveCharacter(b: ArtBox, cat: ArtCatalog, style = "", standing = fal
   if (src.id) {
     const c = cat.characters[src.id];
     if (!c) return { appearance: "", who, name: "(消えたキャラクター)", problem: "選んだキャラクターが見つかりません" };
-    // 装備品は持たせない(場面に合わない武器まで描かれるため)。持たせたいときは、していることに書く
+    // 外見の装備品は持たせない(場面に合わない武器まで描かれるため)。持たせるのは、枠で選んだ装備品だけ(heldItems)
     appearance = { ...c.appearance, equipment: { ja: "", en: "" } };
     who = personWord(c);
     // 大人の人物は、顔と頭身も書く(背の低い大人が子供に描かれないように)
@@ -686,6 +690,20 @@ function resolveCharacter(b: ArtBox, cat: ArtCatalog, style = "", standing = fal
   return { appearance: appearance ? appearanceText(standing ? shortenHead(appearance) : appearance) : "", who, name: outfitName ? `${name}(${outfitName})` : name };
 }
 
+/** 枠の人物に持たせる、登録した装備品の説明(選んでいなければ en は空) */
+export function heldItems(b: ArtBox, cat: ArtCatalog): { en: string; names: string[]; problem?: string } {
+  const names = (b.equipment ?? []).map((x) => cat.equipment[x.id]?.name ?? x.name);
+  const parts: string[] = [];
+  for (const x of b.equipment ?? []) {
+    const e = cat.equipment[x.id];
+    if (!e) return { en: "", names, problem: `選んだ装備品「${x.name}」が見つかりません` };
+    const text = trimDot(e.description.en);
+    if (!text) return { en: "", names, problem: `装備品「${e.name}」に英語の説明がありません。左の「装備品」の画面で説明を書いてください` };
+    parts.push(text);
+  }
+  return { en: parts.join("; "), names };
+}
+
 /** 枠ごとの説明を作る */
 export function resolveBoxes(a: Artwork, cat: ArtCatalog): ResolvedBox[] {
   return a.boxes.map((b) => {
@@ -696,8 +714,9 @@ export function resolveBoxes(a: Artwork, cat: ArtCatalog): ResolvedBox[] {
     }
     if (b.kind === "object") return { box: b, caption: `${action}, ${placeOf(b.bbox)}`, name: `物:${b.action.ja.slice(0, 12)}`, ...(action ? {} : { problem: "描く物を書いてください" }) };
     const r = resolveCharacter(b, cat, a.style, isStanding(b, a.aspect));
-    const caption = [`${r.who.charAt(0).toUpperCase()}${r.who.slice(1)}${action ? `, ${action}` : ""}, ${placeOf(b.bbox)}.`, r.appearance].filter(Boolean).join(" ");
-    return { box: b, caption, name: r.name, problem: r.problem };
+    const held = heldItems(b, cat);
+    const caption = [`${r.who.charAt(0).toUpperCase()}${r.who.slice(1)}${action ? `, ${action}` : ""}, ${placeOf(b.bbox)}.`, held.en && `Holding in hand: ${held.en}.`, r.appearance].filter(Boolean).join(" ");
+    return { box: b, caption, name: [r.name, ...held.names].join("+"), problem: r.problem ?? held.problem };
   });
 }
 
@@ -723,7 +742,8 @@ export function enhancerInput(a: Artwork, cat: ArtCatalog): string {
     .map((r) => {
       const c = r.box.character?.id ? cat.characters[r.box.character.id] : undefined;
       const person = c ? personWord(c) : textPerson(r.box.character, a.style);
-      return `${person}${trimDot(r.box.action.en) ? ` ${trimDot(r.box.action.en)}` : ""} (${placeOf(r.box.bbox).replace(/^placed /, "")})`;
+      const held = heldItems(r.box, cat).en;
+      return `${person}${trimDot(r.box.action.en) ? ` ${trimDot(r.box.action.en)}` : ""}${held ? `, holding in hand: ${held}` : ""} (${placeOf(r.box.bbox).replace(/^placed /, "")})`;
     });
   return [
     trimDot(a.style) ? `${trimDot(drawStyle(a))}.` : "",

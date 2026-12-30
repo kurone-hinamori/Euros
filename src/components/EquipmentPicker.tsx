@@ -39,7 +39,7 @@ export function EquipmentPicker(props: { label: string; onPick: (e: Equipment) =
           {error && <p className="error">{error}</p>}
           {shown?.length === 0 && !error && (
             <p className="muted small-text">
-              {props.onlyWithImage ? "画像のある装備品がありません。" : "まだ装備品を登録していません。左の「装備品」の画面か、キャラクターの詳細画面の「装備品を登録」で登録できます。"}
+              {props.onlyWithImage ? "画像のある装備品がありません。" : list?.length ? "ほかの装備品はありません。" : "まだ装備品を登録していません。左の「装備品」の画面か、キャラクターの詳細画面の「装備品を登録」で登録できます。"}
             </p>
           )}
           {!!shown?.length && (

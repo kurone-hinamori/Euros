@@ -62,7 +62,7 @@ export function EquipmentList(props: { settings: Settings }) {
         </button>
       </header>
       <p className="muted small-text" style={{ marginTop: 0 }}>
-        武器・盾・杖など、手に持つ物を登録します。新規作成や編集の画面でキャラクターに持たせられます。持ち替えると新しい版のシートになるので、銅の剣から鉄の剣のような成長も版の履歴に残ります。
+        武器・盾・杖など、手に持つ物を登録します。新規作成や編集の画面でキャラクターに、作品の画面で人物の枠に持たせられます。持ち替えると新しい版のシートになるので、銅の剣から鉄の剣のような成長も版の履歴に残ります。
       </p>
       {error && <p className="error">{error}</p>}
 
@@ -262,7 +262,7 @@ function EquipmentEditor(props: {
 
   const remove = async () => {
     if (!o) return;
-    const ok = await ask(`装備品「${o.name}」を削除しますか?\n保存先の .trash フォルダーに移します(そこから戻せます)。持たせたキャラクターは変わりません。`, { title: "削除", kind: "warning" });
+    const ok = await ask(`装備品「${o.name}」を削除しますか?\n保存先の .trash フォルダーに移します(そこから戻せます)。持たせたキャラクターは変わりません。人物の枠で選んでいる作品は、選び直すまで描けなくなります。`, { title: "削除", kind: "warning" });
     if (!ok) return;
     try {
       await deleteEquipment(o.id);

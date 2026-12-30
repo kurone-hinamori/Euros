@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import type { ArtBox, ArtSource, ArtText, Box1000 } from "../types";
+import type { ArtBox, ArtEquipment, ArtSource, ArtText, Box1000 } from "../types";
 import { emptyText, newBox, staleText } from "../lib/artwork";
 import { ArtOutfitPicker, CharacterPicker } from "./ArtPickers";
+import { EquipmentPicker } from "./EquipmentPicker";
 
 const KIND_LABEL: Record<ArtBox["kind"], string> = { character: "人物", object: "物", text: "文字" };
 
@@ -76,6 +77,37 @@ function SourceField<T extends ArtSource>(props: {
       </div>
       {mode === "text" && props.textExtra}
       {mode === "text" && <BiText label={props.textLabel} placeholder={props.placeholder} value={v!.text!} disabled={props.disabled} onChange={(t) => props.onChange({ ...v!, text: t })} />}
+    </div>
+  );
+}
+
+/** 人物に持たせる、登録した装備品(いくつでも選べる) */
+function EquipmentField(props: { value: ArtEquipment[] | undefined; disabled?: boolean; onChange: (v: ArtEquipment[] | undefined) => void }) {
+  const list = props.value ?? [];
+  return (
+    <div className="field">
+      <span>装備品</span>
+      <div className="row" style={{ margin: "2px 0 6px" }}>
+        {!list.length && <span className="muted small-text">持たせない</span>}
+        {list.map((x) => {
+          const rest = list.filter((y) => y.id !== x.id);
+          return (
+            <span key={x.id}>
+              <strong className="small-text">{x.name}</strong>{" "}
+              <button className="small ghost" disabled={props.disabled} aria-label={`${x.name}を外す`} onClick={() => props.onChange(rest.length ? rest : undefined)}>
+                外す
+              </button>
+            </span>
+          );
+        })}
+        <EquipmentPicker
+          label={list.length ? "ほかの装備品も持たせる" : "登録した装備品を持たせる"}
+          disabled={props.disabled}
+          exclude={list.map((x) => x.id)}
+          onPick={(e) => props.onChange([...list, { id: e.id, name: e.name }])}
+        />
+      </div>
+      {!!list.length && <span className="muted small-text">登録した説明を使って描きます(見本の画像は使いません)。持ち方は、下の「していること・ポーズ・表情」に書けます。</span>}
     </div>
   );
 }
@@ -267,6 +299,7 @@ export function ArtLayoutEditor(props: {
                   picker={(pick) => <ArtOutfitPicker label="登録した衣装に着替える" disabled={props.disabled} onPick={(o) => pick(o.id, o.name)} />}
                   onChange={(v) => update(sel.id, (b) => ({ ...b, outfit: v }))}
                 />
+                <EquipmentField key={sel.id} value={sel.equipment} disabled={props.disabled} onChange={(v) => update(sel.id, (b) => ({ ...b, equipment: v }))} />
               </>
             )}
             {sel.kind === "text" && (

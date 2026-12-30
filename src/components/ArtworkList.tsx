@@ -130,8 +130,8 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   const shownImg = art.images.find((i) => i.id === shown);
   const shownUrl = useFileUrl(art.id, shownImg?.file, "artworks");
 
-  // 選んだキャラクター・衣装・背景を読む(枠の問題と、下絵の背景のため)
-  const usedIds = JSON.stringify([art.background.id, ...boxes.map((b) => [b.character?.id, b.outfit?.id])]);
+  // 選んだキャラクター・衣装・装備品・背景を読む(枠の問題と、下絵の背景のため)
+  const usedIds = JSON.stringify([art.background.id, ...boxes.map((b) => [b.character?.id, b.outfit?.id, b.equipment?.map((x) => x.id)])]);
   useEffect(() => {
     let live = true;
     loadCatalog(art)
