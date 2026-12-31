@@ -498,11 +498,6 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
             「販売に使えます」の印が付いた画像だけを、Notos で本に使えます。
           </p>
         )}
-        {spread && (
-          <p className="small-text" style={{ marginTop: -4 }}>
-            見開きは、いまの Notos では1ページの絵として本に入り、縦長の画面で左側が切れるおそれがあります。Notos が見開きに対応するまで、販売する本には入れないでください。
-          </p>
-        )}
         {art.purpose === "cover" && story && (
           <div className="row" style={{ marginBottom: 8 }}>
             {coverTextsOff && (
