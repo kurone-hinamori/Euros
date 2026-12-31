@@ -98,3 +98,53 @@ describe("描く直前の確かめ", () => {
     expect(block(work(person({ equipment: hold("bat") })), c)).toContain("装備品「像」(naked)");
   });
 });
+
+describe("カラー口絵の見開き", () => {
+  const spread = (...boxes: ArtBox[]): Artwork => ({ ...work(...boxes), purpose: "frontispiece", aspect: "spread" });
+
+  it("1ページの口絵やほかの用途には、見開きの文を足さない", () => {
+    const plain = work(person());
+    for (const purpose of [undefined, "frontispiece", "illustration"] as const) {
+      const a: Artwork = { ...plain, purpose, aspect: "landscape43" };
+      expect(art.isSpread(a)).toBe(false);
+      for (const e of Object.values(engines)) expect(art.artworkPrompt(a, catalog(), e).prompt).toBe(art.artworkPrompt({ ...plain, aspect: "landscape43" }, catalog(), e).prompt);
+      expect(art.artworkPrompt(a, catalog(), engines.moss).prompt).not.toMatch(/panoramic|off-center/);
+      expect(art.enhancerInput(a, catalog())).toBe(art.enhancerInput(plain, catalog()));
+      expect(art.artworkNegative(a)).toBe(art.artworkNegative(plain));
+    }
+    expect(art.newBox("character").bbox).toEqual([250, 300, 1000, 700]);
+  });
+
+  it("見開きでは、中央を空けて続いた絵にするように頼む(エンハンサーを通しても残る)", () => {
+    const a = spread(person());
+    for (const e of Object.values(engines)) for (const enhanced of [undefined, "A rewritten scene."]) expect(art.artworkPrompt(a, catalog(), e, enhanced).prompt).toMatch(/A single panoramic view/);
+    expect(art.enhancerInput(a, catalog())).toMatch(/a single panoramic view/);
+    expect(art.artworkNegative(a)).toMatch(/dividing line/);
+  });
+
+  it("のどは中央の8%(2400 のうち 1104〜1296)で、かかる枠が分かる", () => {
+    expect(art.GUTTER.map((x) => (x * 2400) / 1000)).toEqual([1104, 1296]);
+    expect(art.onGutter(person({ bbox: [0, 100, 900, 460] }))).toBe(false);
+    expect(art.onGutter(person({ bbox: [0, 100, 900, 461] }))).toBe(true);
+    expect(art.onGutter(person({ bbox: [0, 540, 900, 900] }))).toBe(false);
+  });
+
+  it("足す枠は、のどをよけて右と左に置く", () => {
+    const first = art.newBox("character", []);
+    const second = art.newBox("character", [first]);
+    expect(first.bbox[1]).toBeGreaterThan(500);
+    expect(second.bbox[3]).toBeLessThan(500);
+    for (const b of [first, second, art.newBox("text", []), art.newBox("object", [])]) expect(art.onGutter(b)).toBe(false);
+  });
+
+  it("販売用のモデルでは、約2MPで描いて 2400×1920 に拡大し、販売に使える判定のまま", async () => {
+    const { comfyWorkflow } = await import("./comfy");
+    const { COMMERCIAL_FILES, judgeWorkflow } = await import("./commercial");
+    const { ART_SIZE } = await import("../types");
+    const [width, height] = ART_SIZE.spread;
+    const g = comfyWorkflow({ engine: "moss", ...COMMERCIAL_FILES, upscale: "RealESRGAN_x4plus_anime_6B.safetensors" }, { prompt: "x", width, height, seed: 1, references: [] });
+    expect(g.latent.inputs).toMatchObject({ width: 1616, height: 1296 });
+    expect(g.scale.inputs).toMatchObject({ width: 2400, height: 1920 });
+    expect(judgeWorkflow(g)).toMatchObject({ ok: true, reasons: [] });
+  });
+});

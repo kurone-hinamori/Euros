@@ -404,7 +404,7 @@ Euros 0.6 から、登録したキャラクター・衣装・背景を組み合�
 |---|---|
 | `schemaVersion` / `app` / `id` / `createdAt` / `updatedAt` | キャラクターと同じ |
 | `title` | 作品のタイトル |
-| `aspect` | 画像の向き。`portrait23`(1024×1536。新しく作るときの既定)/ `landscape`(2048×1152)/ `landscape43`(2048×1536)/ `portrait`(1152×2048)/ `portrait34`(1536×2048)/ `square`(1536×1536)/ `cover`(本の表紙。1600×2560。Euros 0.9 から) |
+| `aspect` | 画像の向き。`portrait23`(1024×1536。新しく作るときの既定)/ `landscape`(2048×1152)/ `landscape43`(2048×1536)/ `portrait`(1152×2048)/ `portrait34`(1536×2048)/ `square`(1536×1536)/ `cover`(本の表紙。1600×2560。Euros 0.9 から)/ `spread`(カラー口絵の見開き。2400×1920。`purpose` が `frontispiece` のときだけ。Euros 0.10.1 の次の版から) |
 | `nsfw` | NSFW。false なら一般向けにする(否定のプロンプトに nsfw, nude, explicit を足し、訳すときに表現を和らげる)。人物が全員、18歳以上と分かるときだけ true にできる |
 | `enhance` | MOSS-Image のエンハンサーで、場面・背景の説明を詳しくする |
 | `style` | 画風(英語) |
@@ -444,10 +444,14 @@ ArtImage:
 | `enhanced` | エンハンサーが書き直した全体の説明(使ったときだけ) |
 | `commercial` | この画像を販売に使えるかの印(「販売に使えるかの印」)。Euros 0.8 から。ないこともある |
 | `texts` | 描くように頼んだ文字。`{ role, text }` の配列で、`role` は `title` / `author` / `other`。文字の枠がなければ空の配列。Euros 0.9 から。前の画像にはない |
+| `spread` | 見開き(2ページ分を1枚にした絵)として描いた画像なら `true`。ないか `false` なら1ページ。Euros 0.10.1 の次の版から |
+| `spreadGutter` | 見開きの中央の、のど(本のとじ目)として空けるように頼んだ幅の、画像の幅に対する割合(`0.08`)。`spread` が `true` の画像だけに付く。目安の値で、ないこともある |
 
 ### Notos の本で使うとき
 
 - `purpose` があり、`images[].commercial.ok` が `true` の画像だけを使ってください。用途はあとから変えられるので、大きさは画像ごとの `width` / `height` を見てください。
+- カラー口絵が見開きかは、`images[].spread` で見分けてください。1ページの口絵も横長にできるので、縦横の比では見分けられません。作品の `aspect` も、描いたあとに変えられるので使わないでください。`purpose` は、見開きでも `frontispiece` のままです。
+- 見開きは、左右をつないだ1枚の絵(横5:縦4)です。右開きの本なので、右半分が先に読むページです。中央の `spreadGutter` の幅には、顔や文字を置かないように頼んで描きますが、守られないこともあるので、人の目で確かめる必要があります。
 - 題名や著者名が物語と合っているかは、`boxes` ではなく `images[].texts` で確かめてください。`boxes` は、描いたあとに変えられます。題名を行に分けるための改行が入ることがあるので、空白と改行を除いて比べてください。
 - `texts` は、描くように頼んだ文字です。絵の中の文字は間違うことがあるので、人の目で確かめる必要があります。
 - Euros は、Notos の `%APPDATA%\io.github.kurone-hinamori.notos\stories\<id>.json` から `id`・`title`・`author`・`updatedAt` だけを読みます。一覧に出すのは、カクヨム連載(`format` が `kakuyomu`)だけです。物語の `author` が空なら、Notos の設定(`stories` の1つ上の `settings.json`) の `author` を使います。どちらも書き換えません。

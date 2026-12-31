@@ -5,7 +5,7 @@ import type { ArtImage, ArtPurpose, Artwork, NotosStory, Settings, TimeOfDay } f
 import { ART_ASPECTS, ART_ASPECT_LABEL, ART_PURPOSES, ART_PURPOSE_LABEL, ART_SIZE, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
 import { randomSeed } from "../lib/character";
 import { engineOf } from "../lib/comfy";
-import { type ArtCatalog, boxProblems, copyArtwork, emptyText, enhancerInput, fitCoverTexts, fitHeights, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, sameTitle, translateArtwork } from "../lib/artwork";
+import { type ArtCatalog, boxProblems, copyArtwork, emptyText, enhancerInput, fitCoverTexts, fitHeights, isSpread, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, sameTitle, translateArtwork } from "../lib/artwork";
 import { STYLE_PRESETS } from "../lib/sheet";
 import { deleteArtwork, deleteFile, exportImage, fileUrl, listArtworks, listCharacters, listEquipment, listStories, loadFile, saveArtwork } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
@@ -98,6 +98,7 @@ function ResultThumb(props: { art: Artwork; img: ArtImage; active: boolean; /** 
   return (
     <button className={`candidate${props.active ? " active" : ""}`} aria-pressed={props.picked} onClick={props.onClick} title={props.img.cast.join("、")}>
       {props.picked !== undefined && <span className={`pick-mark${props.picked ? " on" : ""}`}>{props.picked ? "✓" : ""}</span>}
+      {props.img.spread && <span className="spread-mark">見開き</span>}
       {url ? <img src={url} alt="" /> : <span className="muted small-text">読み込み中</span>}
     </button>
   );
@@ -202,10 +203,20 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   }, [forBook]);
   const story = stories?.find((s) => s.id === art.notos?.storyId);
 
+  /** 見開きにする前の向き(1ページに戻したときに使う) */
+  const pageAspect = useRef<Artwork["aspect"]>("portrait23");
+  const spread = isSpread(art);
+  const setSpread = (on: boolean) => {
+    if (on && aspect !== "spread") pageAspect.current = aspect;
+    set({ aspect: on ? "spread" : pageAspect.current });
+  };
+
   const setPurpose = (purpose: ArtPurpose | undefined) =>
     setArt((a) => ({
       ...a,
       purpose,
+      // 見開きは、カラー口絵だけ
+      ...(purpose !== "frontispiece" && a.aspect === "spread" ? { aspect: pageAspect.current } : {}),
       // 表紙は、選んだときに本の大きさにする(あとで変えられる)
       ...(purpose === "cover" ? { aspect: "cover" as const, ...(story ? { boxes: fitCoverTexts(a.boxes, story) } : {}) } : {}),
     }));
@@ -423,8 +434,8 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
           </label>
           <label className="field">
             <span>向き</span>
-            <select disabled={locked} value={aspect} onChange={(e) => set({ aspect: e.target.value as Artwork["aspect"] })}>
-              {ART_ASPECTS.map((x) => (
+            <select disabled={locked || aspect === "spread"} value={aspect} onChange={(e) => set({ aspect: e.target.value as Artwork["aspect"] })}>
+              {(aspect === "spread" ? [aspect] : ART_ASPECTS).map((x) => (
                 <option key={x} value={x}>
                   {ART_ASPECT_LABEL[x]}({ART_SIZE[x].join("×")})
                 </option>
@@ -456,6 +467,15 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
               ))}
             </select>
           </label>
+          {art.purpose === "frontispiece" && (
+            <label className="field">
+              <span>ページ</span>
+              <select disabled={locked} value={spread ? "spread" : "single"} onChange={(e) => setSpread(e.target.value === "spread")}>
+                <option value="single">1ページ</option>
+                <option value="spread">見開き({ART_SIZE.spread.join("×")})</option>
+              </select>
+            </label>
+          )}
           {art.purpose && (
             <label className="field" style={{ flex: "1 1 240px", minWidth: 0 }}>
               <span>物語(Notos)</span>
@@ -476,6 +496,11 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
           <p className="muted small-text" style={{ marginTop: -4 }}>
             {!stories.length ? "Notos のカクヨム連載が見つかりません。" : art.notos && !story ? "この物語は、Notos のカクヨム連載に見つかりません(削除された可能性があります)。" : ""}
             「販売に使えます」の印が付いた画像だけを、Notos で本に使えます。
+          </p>
+        )}
+        {spread && (
+          <p className="small-text" style={{ marginTop: -4 }}>
+            見開きは、いまの Notos では1ページの絵として本に入り、縦長の画面で左側が切れるおそれがあります。Notos が見開きに対応するまで、販売する本には入れないでください。
           </p>
         )}
         {art.purpose === "cover" && story && (
@@ -582,7 +607,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
             <span className="muted small-text">{fitNote || "背丈は枠の高さで決まります。全身が入る枠にしてから押してください。"}</span>
           </div>
         )}
-        <ArtLayoutEditor boxes={boxes} width={width} height={height} backdrop={bgUrl} problems={problems} names={names} disabled={locked} onChange={(b) => set({ boxes: b })} />
+        <ArtLayoutEditor boxes={boxes} width={width} height={height} backdrop={bgUrl} problems={problems} names={names} disabled={locked} spread={spread} onChange={(b) => set({ boxes: b })} />
       </section>
 
       <section className="card">
@@ -650,7 +675,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
                 <CommercialMark mark={shownImg.commercial} />
                 <div className="row">
                   <span className="muted small-text grow">
-                    {[shownImg.cast.join("、"), shownImg.nsfw && "NSFW", shownImg.enhanced && "エンハンサーあり", `seed ${shownImg.seed}`, engineOf(shownImg.engine).label, new Date(shownImg.createdAt).toLocaleString()].filter(Boolean).join(" · ")}
+                    {[shownImg.spread && `見開き ${shownImg.width}×${shownImg.height}`, shownImg.cast.join("、"), shownImg.nsfw && "NSFW", shownImg.enhanced && "エンハンサーあり", `seed ${shownImg.seed}`, engineOf(shownImg.engine).label, new Date(shownImg.createdAt).toLocaleString()].filter(Boolean).join(" · ")}
                   </span>
                   <button className="small" onClick={() => void exportShown()}>
                     {isWeb ? "画像をダウンロード" : "画像を書き出す"}
