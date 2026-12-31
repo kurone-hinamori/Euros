@@ -1,6 +1,6 @@
 import type { Appearance, ArtBox, ArtImage, ArtText, ArtTextRole, Artwork, Background, Box1000, Character, Equipment, NotosStory, Outfit, Settings, TimeOfDay } from "../types";
 import { placeText } from "./background";
-import { APPEARANCE_KEYS, APPEARANCE_LABEL, ARTWORK_SCHEMA_VERSION, ART_SIZE } from "../types";
+import { APPEARANCE_KEYS, APPEARANCE_LABEL, ARTWORK_SCHEMA_VERSION, ART_SIZE, SPREAD_GUTTER } from "../types";
 import { DEFAULT_NEGATIVE, type EngineDef } from "./comfy";
 import { trimEquipment } from "./equipment";
 import { chatJson } from "./ollama";
@@ -65,11 +65,27 @@ export function copyArtwork(a: Artwork): Artwork {
   return { ...structuredClone(a), id: newId(), createdAt: now, updatedAt: now, title: `${a.title}(複製)`, images: [], basedOn: a.id };
 }
 
-export function newBox(kind: ArtBox["kind"]): ArtBox {
+/** カラー口絵の見開き(2ページ分の1枚の絵)として描く作品か */
+export const isSpread = (a: Pick<Artwork, "purpose" | "aspect">) => a.purpose === "frontispiece" && a.aspect === "spread";
+
+/** 見開きはカラー口絵だけのもの。ほかの用途(用途なしも)で見開きになっている作品は、既定の向きに直して読む */
+export const fixSpread = (a: Artwork): Artwork => (a.aspect === "spread" && !isSpread(a) ? { ...a, aspect: "portrait23" } : a);
+
+/** 見開きの、のど(中央の空けておく幅)の左端と右端。0〜1000 */
+export const GUTTER: readonly [number, number] = [500 - SPREAD_GUTTER * 500, 500 + SPREAD_GUTTER * 500];
+
+/** 見開きの、のどにかかっている枠 */
+export const onGutter = (b: Pick<ArtBox, "bbox">) => b.bbox[1] < GUTTER[1] && b.bbox[3] > GUTTER[0];
+
+/** 見開きで足す枠の位置。のどをよけて、人物は右と左に交互に置く(右開きなので、右が先のページ) */
+const spreadBox = (kind: ArtBox["kind"], people: number): Box1000 => (kind === "character" ? (people % 2 ? [250, 60, 1000, 440] : [250, 560, 1000, 940]) : kind === "text" ? [40, 560, 160, 960] : [550, 650, 850, 950]);
+
+/** 新しい枠。見開きでは、いまある枠を spread に渡す */
+export function newBox(kind: ArtBox["kind"], spread?: ArtBox[]): ArtBox {
   return {
     id: newId(),
     kind,
-    bbox: kind === "character" ? [250, 300, 1000, 700] : kind === "text" ? [40, 100, 160, 900] : [550, 650, 850, 950],
+    bbox: spread ? spreadBox(kind, spread.filter((b) => b.kind === "character").length) : kind === "character" ? [250, 300, 1000, 700] : kind === "text" ? [40, 100, 160, 900] : [550, 650, 850, 950],
     ...(kind === "character" ? { character: {} } : {}),
     ...(kind === "text" ? { text: "" } : {}),
     action: kind === "text" ? { ja: "白い太い文字。黒い縁取り", en: "Bold white text with a dark outline", from: "白い太い文字。黒い縁取り" } : emptyText(),
@@ -724,6 +740,12 @@ export function heldItems(b: ArtBox, cat: ArtCatalog): { en: string; names: stri
   return { en: parts.length ? `Carrying this equipment: ${listEn(parts)}.` : "", names, problems };
 }
 
+/**
+ * 見開きのときだけ足す文。「中央の縦の帯」と書くと、そこに縦の継ぎ目や線が描かれた(9枚中4枚)ので、
+ * 中央の幅は書かずに、景色が続くことと、主役を中央から外すことだけを伝える
+ */
+const SPREAD_RULE = "A single panoramic view with the same unbroken scenery and sky across the whole picture. The subjects are placed off-center, with open scenery between them.";
+
 /** 枠ごとの説明を作る */
 export function resolveBoxes(a: Artwork, cat: ArtCatalog): ResolvedBox[] {
   return a.boxes.map((b) => {
@@ -776,6 +798,7 @@ export function enhancerInput(a: Artwork, cat: ArtCatalog): string {
     who.length ? `People: ${who.join("; ")}.` : "",
     // 服や髪を書き足すと、枠に入れた登録の外見と食い違った(黒い靴下など)
     who.length ? "Describe the setting, lighting, mood and the poses, but do not describe the people's hair, faces or clothing (they are specified separately)." : "",
+    isSpread(a) ? "The picture is a single panoramic view with unbroken scenery; the subjects are placed off-center, with open scenery between them." : "",
     objects.length ? `Objects: ${objects.join("; ")}.` : "",
     equipped ? `Keep the equipment${objects.length ? " and the objects" : ""} exactly as written here.` : "",
   ]
@@ -796,6 +819,7 @@ export function artworkPrompt(a: Artwork, cat: ArtCatalog, engine: EngineDef, en
     people ? `${people === 1 ? "One person" : `${people} people`} in the scene${people > 1 ? ", each one different as described" : ""}; no other people.` : "",
     texts.length ? `Only this text in the image: ${texts.map((t) => `"${(t.box.text ?? "").trim()}"`).join(", ")}.` : "No text, no letters, no signature.",
     "Not a character sheet: one scene, no panels, no multiple views.",
+    isSpread(a) ? SPREAD_RULE : "",
     // 否定のプロンプトを使えないモデルでは、ここで一般向けと伝える
     !engine.negative && nsfwBlock(a, cat) ? SAFE_RULE : "",
   ];
@@ -845,6 +869,7 @@ export const artworkNegative = (a: Artwork) =>
     a.nsfw ? DEFAULT_NEGATIVE.replace(/^nsfw,\s*/, "") : `nsfw, nude, explicit, ${DEFAULT_NEGATIVE.replace(/^nsfw,\s*/, "")}`,
     a.boxes.some((b) => b.kind === "character") ? styleNegative(a.style) : "",
     "character sheet, reference sheet, multiple views, split screen, panels",
+    isSpread(a) ? "vertical dividing line, center seam, diptych" : "",
     a.boxes.some((b) => b.kind === "text") ? "" : "text, letters",
   ]
     .filter(Boolean)

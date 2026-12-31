@@ -1,6 +1,7 @@
 import type { ArtImage, Artwork, Box1000, Settings } from "../types";
+import { SPREAD_GUTTER } from "../types";
 import { type ComfyModels, type Graph, type ImageRequest, enhancePrompt, engineOf, generateImage, progressText } from "./comfy";
-import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, drawBlock, drawnTexts, enhancerInput } from "./artwork";
+import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, drawBlock, drawnTexts, enhancerInput, isSpread } from "./artwork";
 import { randomSeed } from "./character";
 import { commercialSettings, isApproved, judgeWorkflow } from "./commercial";
 import { sameMachine, unloadModel } from "./ollama";
@@ -113,7 +114,7 @@ export async function runJob(given: Settings, spec: JobSpec, signal: AbortSignal
       let image: ArtImage | undefined;
       if (spec.artwork) {
         const a = spec.artwork.artwork;
-        image = artImage({ ...(meta as ArtMeta), engine: models.engine, width: request.width, height: request.height, nsfw: a.nsfw, ...(enhanced ? { enhanced } : {}), commercial: judgeWorkflow(r.workflow), texts: drawnTexts(a) });
+        image = artImage({ ...(meta as ArtMeta), engine: models.engine, width: request.width, height: request.height, nsfw: a.nsfw, ...(enhanced ? { enhanced } : {}), commercial: judgeWorkflow(r.workflow), texts: drawnTexts(a), ...(isSpread(a) ? { spread: true as const, spreadGutter: SPREAD_GUTTER } : {}) });
         await storeArtworkImage(a.id, image, r.png).catch((e: unknown) => {
           throw new Error(`画像を保存できませんでした:${e instanceof Error ? e.message : String(e)}`);
         });

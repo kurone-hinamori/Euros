@@ -344,7 +344,8 @@ export interface Background {
 // ---------------------------------------------------------------- 作品(v0.6.0 で足した)
 
 /** 作品の画像の向きと大きさ */
-export type ArtAspect = "portrait23" | "landscape" | "landscape43" | "portrait" | "portrait34" | "square" | "cover";
+export type ArtAspect = "portrait23" | "landscape" | "landscape43" | "portrait" | "portrait34" | "square" | "cover" | "spread";
+/** 1ページの絵の向き(spread は、用途がカラー口絵のときだけ選べるので入れない) */
 export const ART_ASPECTS: ArtAspect[] = ["portrait23", "portrait34", "portrait", "cover", "square", "landscape43", "landscape"];
 export const ART_ASPECT_LABEL: Record<ArtAspect, string> = {
   portrait23: "縦長 2:3",
@@ -354,6 +355,7 @@ export const ART_ASPECT_LABEL: Record<ArtAspect, string> = {
   portrait34: "縦長 3:4",
   square: "正方形",
   cover: "本の表紙 1:1.6",
+  spread: "見開き 5:4",
 };
 export const ART_SIZE: Record<ArtAspect, [number, number]> = {
   portrait23: [1024, 1536],
@@ -364,7 +366,11 @@ export const ART_SIZE: Record<ArtAspect, [number, number]> = {
   square: [1536, 1536],
   // Kindle(KDP)が表紙にすすめる大きさ
   cover: [1600, 2560],
+  // カラー口絵の見開き。2ページ分を1枚の絵にする(Notos と決めた大きさ)
+  spread: [2400, 1920],
 };
+/** 見開きの中央の、のど(本のとじ目)として空けておく幅の割合。目安で、Notos と決めた値 */
+export const SPREAD_GUTTER = 0.08;
 
 /** Notos の本での用途。ないときは本用ではない(Pixiv や X などに載せる絵) */
 export type ArtPurpose = "cover" | "frontispiece" | "cast" | "map" | "chapter" | "illustration" | "promo" | "other";
@@ -459,6 +465,10 @@ export interface ArtImage {
   commercial?: Commercial;
   /** 描くように頼んだ文字(絵の中に正しく描けたかは、分からない)。枠はあとで直せるので、画像ごとに残す。v0.9.0 で足した */
   texts?: { role: ArtTextRole | "other"; text: string }[];
+  /** 見開き(2ページ分)として描いた画像。1ページの画像にはない。作品の向きはあとで変えられるので、画像ごとに残す */
+  spread?: true;
+  /** 見開きの中央の、のどとして空けておきたい幅の割合。目安で、描くモデルにはこの幅を伝えていない */
+  spreadGutter?: number;
 }
 
 export const ARTWORK_SCHEMA_VERSION = 1;

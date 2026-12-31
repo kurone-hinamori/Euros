@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { ArtBox, ArtEquipment, ArtSource, ArtText, Box1000 } from "../types";
-import { emptyText, newBox, staleText } from "../lib/artwork";
+import { GUTTER, emptyText, newBox, onGutter, staleText } from "../lib/artwork";
 import { ArtOutfitPicker, CharacterPicker } from "./ArtPickers";
 import { EquipmentPicker } from "./EquipmentPicker";
 
@@ -136,6 +136,8 @@ export function ArtLayoutEditor(props: {
   /** 登録したものの、いまの名前 */
   names?: LibNames;
   disabled?: boolean;
+  /** 見開き。中央の、のどを見せて、かかっている枠を知らせる */
+  spread?: boolean;
   onChange: (boxes: ArtBox[]) => void;
 }) {
   const { boxes, onChange } = props;
@@ -147,7 +149,7 @@ export function ArtLayoutEditor(props: {
 
   const update = (id: string, m: (b: ArtBox) => ArtBox) => onChange(boxes.map((b) => (b.id === id ? m(b) : b)));
   const add = (kind: ArtBox["kind"]) => {
-    const b = newBox(kind);
+    const b = newBox(kind, props.spread ? boxes : undefined);
     onChange([...boxes, b]);
     setSelected(b.id);
   };
@@ -199,38 +201,55 @@ export function ArtLayoutEditor(props: {
   };
 
   const shown = (b: ArtBox) => (draft?.id === b.id ? draft.bbox : b.bbox);
+  const crossing = props.spread ? boxes.flatMap((b, i) => (onGutter({ bbox: shown(b) }) ? [i + 1] : [])) : [];
   const wide = props.width >= props.height;
+
+  const layout = (
+    <div
+      ref={canvas}
+      className="art-canvas"
+      style={{ aspectRatio: `${props.width} / ${props.height}`, width: wide ? 520 : 340 }}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onPointerDown={() => setSelected("")}
+    >
+      {props.backdrop && <img className="art-canvas-backdrop" src={props.backdrop} alt="" draggable={false} />}
+      {props.spread && <div className="art-gutter" style={{ left: `${GUTTER[0] / 10}%`, width: `${(GUTTER[1] - GUTTER[0]) / 10}%` }} />}
+      {boxes.map((b, i) => {
+        const [y0, x0, y1, x1] = shown(b);
+        return (
+          <div
+            key={b.id}
+            className={`art-box art-box-${b.kind}${b.id === selected ? " selected" : ""}${props.problems?.[b.id] ? " art-box-problem" : ""}`}
+            style={{ top: `${y0 / 10}%`, left: `${x0 / 10}%`, height: `${(y1 - y0) / 10}%`, width: `${(x1 - x0) / 10}%` }}
+            onPointerDown={start(b, "move")}
+            title={props.problems?.[b.id] ?? boxLabel(b, props.names)}
+          >
+            <span className="art-box-label">
+              {i + 1} {boxLabel(b, props.names)}
+            </span>
+            <span className="art-box-handle" onPointerDown={start(b, "resize")} />
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div className="art-layout">
-      <div
-        ref={canvas}
-        className="art-canvas"
-        style={{ aspectRatio: `${props.width} / ${props.height}`, width: wide ? 520 : 340 }}
-        onPointerMove={move}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onPointerDown={() => setSelected("")}
-      >
-        {props.backdrop && <img className="art-canvas-backdrop" src={props.backdrop} alt="" draggable={false} />}
-        {boxes.map((b, i) => {
-          const [y0, x0, y1, x1] = shown(b);
-          return (
-            <div
-              key={b.id}
-              className={`art-box art-box-${b.kind}${b.id === selected ? " selected" : ""}${props.problems?.[b.id] ? " art-box-problem" : ""}`}
-              style={{ top: `${y0 / 10}%`, left: `${x0 / 10}%`, height: `${(y1 - y0) / 10}%`, width: `${(x1 - x0) / 10}%` }}
-              onPointerDown={start(b, "move")}
-              title={props.problems?.[b.id] ?? boxLabel(b, props.names)}
-            >
-              <span className="art-box-label">
-                {i + 1} {boxLabel(b, props.names)}
-              </span>
-              <span className="art-box-handle" onPointerDown={start(b, "resize")} />
-            </div>
-          );
-        })}
-      </div>
+      {props.spread ? (
+        <div className="art-spread">
+          {/* 枠の名前と重ならないように、絵の外に出す */}
+          <div className="art-pages">
+            <span>左のページ</span>
+            <span>右のページ(先に読む)</span>
+          </div>
+          {layout}
+        </div>
+      ) : (
+        layout
+      )}
 
       <div className="art-layout-side">
         <div className="row">
@@ -247,6 +266,13 @@ export function ArtLayoutEditor(props: {
         <p className="muted small-text">
           人物は実線、物は破線、文字は点線の枠です。枠を押して中身を決め、ドラッグで動かし、右下の角で大きさを変えます。人物の枠は、描きたい体の範囲(全身なら頭から足まで)に合わせてください。番号の大きい枠ほど手前に描かれます。
         </p>
+        {props.spread && (
+          <p className="muted small-text">
+            見開きは、2ページ分を1枚の絵として描きます。中央の帯は「のど」(本のとじ目)で、見えにくくなるため、顔・手・文字・大事な物を置かないでください。背景は続けて描きます。
+            {!boxes.length && "枠がないと、大事な物がのどにかかりやすくなります。人物や物の枠を、左右に置いてください。"}
+          </p>
+        )}
+        {crossing.length > 0 && <p className="small-text art-gutter-note">{crossing.join("・")}番の枠が、のどにかかっています。左か右に寄せてください(このままでも描けます)。</p>}
         {!boxes.length && <p className="muted small-text">枠がなければ、場面と背景の説明だけで描きます。</p>}
 
         {sel && (
