@@ -68,6 +68,9 @@ export function copyArtwork(a: Artwork): Artwork {
 /** カラー口絵の見開き(2ページ分の1枚の絵)として描く作品か */
 export const isSpread = (a: Pick<Artwork, "purpose" | "aspect">) => a.purpose === "frontispiece" && a.aspect === "spread";
 
+/** 見開きはカラー口絵だけのもの。ほかの用途(用途なしも)で見開きになっている作品は、既定の向きに直して読む */
+export const fixSpread = (a: Artwork): Artwork => (a.aspect === "spread" && !isSpread(a) ? { ...a, aspect: "portrait23" } : a);
+
 /** 見開きの、のど(中央の空けておく幅)の左端と右端。0〜1000 */
 export const GUTTER: readonly [number, number] = [500 - SPREAD_GUTTER * 500, 500 + SPREAD_GUTTER * 500];
 

@@ -5,7 +5,7 @@ import type { ArtImage, ArtPurpose, Artwork, NotosStory, Settings, TimeOfDay } f
 import { ART_ASPECTS, ART_ASPECT_LABEL, ART_PURPOSES, ART_PURPOSE_LABEL, ART_SIZE, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
 import { randomSeed } from "../lib/character";
 import { engineOf } from "../lib/comfy";
-import { type ArtCatalog, boxProblems, copyArtwork, emptyText, enhancerInput, fitCoverTexts, fitHeights, isSpread, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, sameTitle, translateArtwork } from "../lib/artwork";
+import { type ArtCatalog, boxProblems, copyArtwork, emptyText, enhancerInput, fitCoverTexts, fitHeights, fixSpread, isSpread, limitNsfw, loadCatalog, needsTranslation, newArtwork, nsfwBlock, resolveBoxes, retranslateAll, sameTitle, translateArtwork } from "../lib/artwork";
 import { STYLE_PRESETS } from "../lib/sheet";
 import { deleteArtwork, deleteFile, exportImage, fileUrl, listArtworks, listCharacters, listEquipment, listStories, loadFile, saveArtwork } from "../lib/storage";
 import { useFileUrl } from "../lib/useFileUrl";
@@ -34,7 +34,7 @@ export function ArtworkList(props: { settings: Settings }) {
   const reload = () => {
     void Promise.all([listCharacters().catch(() => []), listEquipment().catch(() => [])]).then((l) => setNames(namesOf(l.flat())));
     return listArtworks()
-      .then(setList)
+      .then((l) => setList(l.map(fixSpread)))
       .catch((e) => {
         setList([]);
         setError(`作品を読めませんでした:${String(e)}`);
@@ -434,8 +434,8 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
           </label>
           <label className="field">
             <span>向き</span>
-            <select disabled={locked || aspect === "spread"} value={aspect} onChange={(e) => set({ aspect: e.target.value as Artwork["aspect"] })}>
-              {(aspect === "spread" ? [aspect] : ART_ASPECTS).map((x) => (
+            <select disabled={locked || spread} value={aspect} onChange={(e) => set({ aspect: e.target.value as Artwork["aspect"] })}>
+              {(spread ? [aspect] : ART_ASPECTS).map((x) => (
                 <option key={x} value={x}>
                   {ART_ASPECT_LABEL[x]}({ART_SIZE[x].join("×")})
                 </option>

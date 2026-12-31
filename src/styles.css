@@ -236,9 +236,10 @@ table.diff td { padding: 4px 8px 4px 0; vertical-align: top; }
 .art-canvas { position: relative; max-width: 100%; background: repeating-conic-gradient(var(--line) 0 25%, var(--panel) 0 50%) 0 0 / 20px 20px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; touch-action: none; user-select: none; flex-shrink: 0; }
 .art-canvas-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.45; pointer-events: none; }
 .art-gutter { position: absolute; top: 0; bottom: 0; background: linear-gradient(#111, #111) center / 1px 100% no-repeat, rgba(192, 57, 43, 0.22); border: 1px dashed #c0392b; border-width: 0 1px; pointer-events: none; }
-.art-page-label { position: absolute; top: 2px; z-index: 2; font-size: 10px; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; pointer-events: none; }
+.art-spread { max-width: 100%; flex-shrink: 0; }
+.art-pages { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 11px; color: var(--muted); }
 .art-gutter-note { color: #c0392b; }
-.candidate .spread-mark { position: absolute; left: 4px; bottom: 4px; padding: 0 5px; font-size: 10px; line-height: 16px; background: #111; color: #fff; border-radius: 2px; }
+.candidate .spread-mark { position: absolute; left: 6px; bottom: 6px; padding: 0 5px; font-size: 10px; line-height: 16px; background: #111; color: #fff; border-radius: 2px; }
 .art-box { position: absolute; border: 2px solid #111; outline: 1px solid #fff; background: rgba(17, 17, 17, 0.18); border-radius: 2px; cursor: move; overflow: hidden; }
 .art-box-object { border-style: dashed; }
 .art-box-text { border-style: dotted; background: rgba(255, 255, 255, 0.28); }

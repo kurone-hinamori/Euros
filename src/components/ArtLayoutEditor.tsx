@@ -204,43 +204,52 @@ export function ArtLayoutEditor(props: {
   const crossing = props.spread ? boxes.flatMap((b, i) => (onGutter({ bbox: shown(b) }) ? [i + 1] : [])) : [];
   const wide = props.width >= props.height;
 
+  const layout = (
+    <div
+      ref={canvas}
+      className="art-canvas"
+      style={{ aspectRatio: `${props.width} / ${props.height}`, width: wide ? 520 : 340 }}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onPointerDown={() => setSelected("")}
+    >
+      {props.backdrop && <img className="art-canvas-backdrop" src={props.backdrop} alt="" draggable={false} />}
+      {props.spread && <div className="art-gutter" style={{ left: `${GUTTER[0] / 10}%`, width: `${(GUTTER[1] - GUTTER[0]) / 10}%` }} />}
+      {boxes.map((b, i) => {
+        const [y0, x0, y1, x1] = shown(b);
+        return (
+          <div
+            key={b.id}
+            className={`art-box art-box-${b.kind}${b.id === selected ? " selected" : ""}${props.problems?.[b.id] ? " art-box-problem" : ""}`}
+            style={{ top: `${y0 / 10}%`, left: `${x0 / 10}%`, height: `${(y1 - y0) / 10}%`, width: `${(x1 - x0) / 10}%` }}
+            onPointerDown={start(b, "move")}
+            title={props.problems?.[b.id] ?? boxLabel(b, props.names)}
+          >
+            <span className="art-box-label">
+              {i + 1} {boxLabel(b, props.names)}
+            </span>
+            <span className="art-box-handle" onPointerDown={start(b, "resize")} />
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="art-layout">
-      <div
-        ref={canvas}
-        className="art-canvas"
-        style={{ aspectRatio: `${props.width} / ${props.height}`, width: wide ? 520 : 340 }}
-        onPointerMove={move}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onPointerDown={() => setSelected("")}
-      >
-        {props.backdrop && <img className="art-canvas-backdrop" src={props.backdrop} alt="" draggable={false} />}
-        {props.spread && (
-          <>
-            <div className="art-gutter" style={{ left: `${GUTTER[0] / 10}%`, width: `${(GUTTER[1] - GUTTER[0]) / 10}%` }} />
-            <span className="art-page-label" style={{ left: 4 }}>左のページ</span>
-            <span className="art-page-label" style={{ right: 4 }}>右のページ(先に読む)</span>
-          </>
-        )}
-        {boxes.map((b, i) => {
-          const [y0, x0, y1, x1] = shown(b);
-          return (
-            <div
-              key={b.id}
-              className={`art-box art-box-${b.kind}${b.id === selected ? " selected" : ""}${props.problems?.[b.id] ? " art-box-problem" : ""}`}
-              style={{ top: `${y0 / 10}%`, left: `${x0 / 10}%`, height: `${(y1 - y0) / 10}%`, width: `${(x1 - x0) / 10}%` }}
-              onPointerDown={start(b, "move")}
-              title={props.problems?.[b.id] ?? boxLabel(b, props.names)}
-            >
-              <span className="art-box-label">
-                {i + 1} {boxLabel(b, props.names)}
-              </span>
-              <span className="art-box-handle" onPointerDown={start(b, "resize")} />
-            </div>
-          );
-        })}
-      </div>
+      {props.spread ? (
+        <div className="art-spread">
+          {/* 枠の名前と重ならないように、絵の外に出す */}
+          <div className="art-pages">
+            <span>左のページ</span>
+            <span>右のページ(先に読む)</span>
+          </div>
+          {layout}
+        </div>
+      ) : (
+        layout
+      )}
 
       <div className="art-layout-side">
         <div className="row">

@@ -467,7 +467,7 @@ export interface ArtImage {
   texts?: { role: ArtTextRole | "other"; text: string }[];
   /** 見開き(2ページ分)として描いた画像。1ページの画像にはない。作品の向きはあとで変えられるので、画像ごとに残す */
   spread?: true;
-  /** 見開きの中央の、顔や文字を置かないように頼んだ幅の割合 */
+  /** 見開きの中央の、のどとして空けておきたい幅の割合。目安で、描くモデルにはこの幅を伝えていない */
   spreadGutter?: number;
 }
 

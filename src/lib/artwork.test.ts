@@ -126,7 +126,28 @@ describe("カラー口絵の見開き", () => {
     expect(art.GUTTER.map((x) => (x * 2400) / 1000)).toEqual([1104, 1296]);
     expect(art.onGutter(person({ bbox: [0, 100, 900, 460] }))).toBe(false);
     expect(art.onGutter(person({ bbox: [0, 100, 900, 461] }))).toBe(true);
+    expect(art.onGutter(person({ bbox: [0, 539, 900, 900] }))).toBe(true);
     expect(art.onGutter(person({ bbox: [0, 540, 900, 900] }))).toBe(false);
+    // のど全体をまたぐ枠
+    expect(art.onGutter(person({ bbox: [0, 100, 900, 900] }))).toBe(true);
+  });
+
+  it("カラー口絵のほかは見開きとみなさず、読むときに既定の向きに直す", () => {
+    const a = spread(person());
+    expect(art.isSpread(a)).toBe(true);
+    expect(art.fixSpread(a)).toBe(a);
+    for (const purpose of ["illustration", undefined] as const) {
+      const odd: Artwork = { ...a, purpose };
+      expect(art.isSpread(odd)).toBe(false);
+      expect(art.fixSpread(odd)).toEqual({ ...odd, aspect: "portrait23" });
+    }
+    const page: Artwork = { ...a, aspect: "landscape43" };
+    expect(art.fixSpread(page)).toBe(page);
+  });
+
+  it("複製は見開きを引き継ぎ、画像は引き継がない", () => {
+    const image = art.artImage({ seed: 1, engine: "moss", width: 2400, height: 1920, prompt: "", negative: "", cast: [], nsfw: false, spread: true });
+    expect(art.copyArtwork({ ...spread(person()), images: [image] })).toMatchObject({ purpose: "frontispiece", aspect: "spread", images: [] });
   });
 
   it("足す枠は、のどをよけて右と左に置く", () => {
