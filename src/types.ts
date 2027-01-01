@@ -469,6 +469,8 @@ export interface ArtImage {
   spread?: true;
   /** 見開きの中央の、のどとして空けておきたい幅の割合。目安で、描くモデルにはこの幅を伝えていない */
   spreadGutter?: number;
+  /** 「髪で隠す」で一部を描き直した画像の、元の画像の id。ほかの項目は元の画像の値のまま */
+  editedFrom?: string;
 }
 
 export const ARTWORK_SCHEMA_VERSION = 1;

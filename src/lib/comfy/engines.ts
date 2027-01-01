@@ -40,14 +40,14 @@ export interface ImageRequest {
   /** 否定のプロンプト(効かないモデルもある)。未指定は DEFAULT_NEGATIVE */
   negative?: string;
   references?: ComfyImage[];
-  /** 描き直す元の画像と範囲。範囲の外は元の画像のまま残す */
-  redraw?: ComfyImage & { boxes: Box1000[]; sharp?: boolean };
+  /** 描き直す元の画像と範囲。範囲の外は元の画像のまま残す。denoise は描き直す強さ(既定は 1。MOSS-Image のみ) */
+  redraw?: ComfyImage & { boxes: Box1000[]; sharp?: boolean; denoise?: number };
 }
 
 /** ComfyUI に送る直前の内容(画像はアップロード済みで、名前だけを持つ) */
 export type UploadedRequest = Omit<ImageRequest, "references" | "redraw"> & {
   references: string[];
-  redraw?: { name: string; boxes: Box1000[]; sharp?: boolean };
+  redraw?: { name: string; boxes: Box1000[]; sharp?: boolean; denoise?: number };
 };
 
 export const DEFAULT_NEGATIVE = "nsfw, worst quality, low quality, bad anatomy, extra fingers, watermark, signature, jpeg artifact";
@@ -157,6 +157,7 @@ const moss: EngineDef = {
     };
     if (r.redraw) {
       g.sampler.inputs.latent_image = redrawLatent(g, r.redraw.name, w, h, r.redraw.boxes);
+      g.sampler.inputs.denoise = r.redraw.denoise ?? 1;
       delete g.latent;
     }
     if (r.references.length && m.lora) {

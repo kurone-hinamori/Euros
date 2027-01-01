@@ -33,11 +33,14 @@ import type { Addition } from "../lib/prompts";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type Method = Revision["method"];
+/** hair は「髪で隠す」。保存する版では redraw(範囲の描き直し)になる */
+type Choice = Method | "hair";
 
-const METHODS: { key: Method; label: string; desc: string }[] = [
+const METHODS: { key: Choice; label: string; desc: string }[] = [
   { key: "fresh", label: "新しく描く", desc: "直した説明で、別の seed から描き直します。" },
   { key: "reference", label: "いまのシートを参照して直す", desc: "いまのシートを見せて、変わる所だけを描き直します。全体の雰囲気を保ちやすい方法です。" },
   { key: "redraw", label: "範囲だけ描き直す", desc: "選んだ範囲だけを描き直し、範囲の外はいまのシートのまま残します。" },
+  { key: "hair", label: "髪で隠す", desc: "獣人に出た人間の耳など、囲んだ小さい所だけを髪で描き直します。ほかの所は変わりません。MOSS-Image だけで使えます。" },
   { key: "same_seed", label: "同じ seed で描き直す", desc: "直した説明で、同じ seed から描き直します。構図は近くなりますが、細部は変わります。" },
 ];
 
@@ -54,6 +57,8 @@ interface EditCandidate {
   method: Method;
   boxes?: Box1000[];
   instructionJa: string;
+  /** 「髪で隠す」で描いた */
+  hair?: boolean;
 }
 
 /** 編集:修正指示や外見の直接編集から、シートを描き直して新しい版にする */
@@ -74,8 +79,9 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
   const [note, setNote] = useState("");
   /** 登録した装備品を、いまの装備品に足すか、持ち替えるか */
   const [equipMode, setEquipMode] = useState<EquipMode>("replace");
-  const [method, setMethod] = useState<Method>("fresh");
+  const [method, setMethod] = useState<Choice>("fresh");
   const [boxes, setBoxes] = useState<Box1000[]>([]);
+  const [hairBoxes, setHairBoxes] = useState<Box1000[]>([]);
   const [candidates, setCandidates] = useState<EditCandidate[]>([]);
   const [chosen, setChosen] = useState(-1);
   /** 一度に作る枚数 */
@@ -291,7 +297,46 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
     return next;
   };
 
+  /** 髪で隠す。外見の説明は使わず、いまのシートの囲んだ所だけを描き直す */
+  const hide = async () => {
+    setError("");
+    if (!hairBoxes.length) {
+      setError("髪で隠す所を囲んでください。");
+      return;
+    }
+    if (!base.image) return;
+    let png: Uint8Array;
+    try {
+      png = await loadFile(ch.id, base.image);
+    } catch (e) {
+      setError(`いまのシートを読めませんでした:${message(e)}`);
+      return;
+    }
+    const start = candidates.length;
+    await job.runSpec<{ seed: number; prompt: string; negative: string }>(() => ({ items: [], hair: { source: { png }, boxes: hairBoxes, style: ch.style, count } }), {
+      result: (r, i) => {
+        const c: Candidate = {
+          png: r.png,
+          appearance: base.appearance,
+          ...r.meta,
+          engine: r.models.engine,
+          models: r.models,
+          width: base.width,
+          height: base.height,
+          references: [],
+          workflow: r.workflow,
+          createdAt: new Date().toISOString(),
+          layout: baseLayout,
+          ...(base.sheetText ? { sheetText: base.sheetText } : {}),
+        };
+        setCandidates((list) => [...list, { c, method: "redraw", boxes: hairBoxes, instructionJa: "", hair: true }]);
+        if (i === 0) setChosen(start);
+      },
+    });
+  };
+
   const generate = async () => {
+    if (method === "hair") return hide();
     setError("");
     if (method === "redraw" && !boxes.length) {
       setError("描き直す範囲を選んでください。");
@@ -548,6 +593,19 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
 
         {method === "redraw" ? (
           <RegionSelector src={baseUrl} regions={sheetRegions(base, ch.revisions)} boxes={boxes} onChange={setBoxes} disabled={busy} />
+        ) : method === "hair" ? (
+          <>
+            <RegionSelector
+              src={baseUrl}
+              regions={[]}
+              boxes={hairBoxes}
+              onChange={setHairBoxes}
+              disabled={busy}
+              small
+              hint="隠したい耳を、首の出ている所まで縦長に囲みます。頭の上の獣の耳と顔は入れないでください:"
+            />
+            {changedFromBase.length > 0 && <p className="notice small-text">「髪で隠す」には、直した外見の説明は使いません。この候補を保存すると、外見はいまのシートのものになります。</p>}
+          </>
         ) : (
           <SheetViewer src={current ? urls[chosen] : baseUrl} label={current ? `候補 ${chosen + 1}` : "いまのキャラクターシート"} group={zoomGroup} />
         )}
@@ -571,8 +629,8 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
           note={
             method === "reference"
               ? "「いまのシートを参照して直す」は使えないので、「同じ seed で描き直す」になり、1枚だけ作ります。"
-              : method === "redraw" && !judgeRevision(base, ch.revisions).ok
-                ? "いまのシートが販売に使えないので、範囲だけ描き直した画像も販売には使えません。「新しく描く」を選んでください。"
+              : (method === "redraw" || method === "hair") && !judgeRevision(base, ch.revisions).ok
+                ? "いまのシートが販売に使えないので、一部だけ描き直した画像も販売には使えません。「新しく描く」を選んでください。"
                 : undefined
           }
         />
@@ -589,12 +647,12 @@ export function EditCharacter(props: { id: string; settings: Settings; onDone: (
                 </button>
               ))}
             </div>
-            {method === "redraw" && current && <SheetViewer src={urls[chosen]} label={`候補 ${chosen + 1}`} group={zoomGroup} />}
+            {(method === "redraw" || method === "hair") && current && <SheetViewer src={urls[chosen]} label={`候補 ${chosen + 1}`} group={zoomGroup} />}
             {current && <CommercialMark mark={judgeRevision({ ...current.c, method: current.method, parentId: base.id }, ch.revisions)} />}
             {current && (
               <details className="prompt">
                 <summary>
-                  候補 {chosen + 1} のプロンプト({METHODS.find((m) => m.key === current.method)?.label} · seed {current.c.seed})
+                  候補 {chosen + 1} のプロンプト({METHODS.find((m) => m.key === (current.hair ? "hair" : current.method))?.label} · seed {current.c.seed})
                 </summary>
                 <pre className="mono">{current.c.prompt}</pre>
               </details>

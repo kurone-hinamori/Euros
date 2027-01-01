@@ -3,10 +3,11 @@ import { SPREAD_GUTTER } from "../types";
 import { type ComfyModels, type Graph, type ImageRequest, enhancePrompt, engineOf, generateImage, progressText } from "./comfy";
 import { type ArtCatalog, artImage, artworkNegative, artworkPrompt, drawBlock, drawnTexts, enhancerInput, isSpread } from "./artwork";
 import { randomSeed } from "./character";
-import { commercialSettings, isApproved, judgeWorkflow } from "./commercial";
+import { commercialSettings, isApproved, judgeEdited, judgeWorkflow } from "./commercial";
+import { hairPatch, patchTooBig } from "./hairPatch";
 import { sameMachine, unloadModel } from "./ollama";
 import { OVERFLOW, sheetOverflow } from "./sheetFit";
-import { listArtworks, saveArtwork, saveFile } from "./storage";
+import { listArtworks, loadFile, saveArtwork, saveFile } from "./storage";
 
 /**
  * 画像を作る作業。PC の画面でも、外出先のブラウザーから頼まれたときも、PC の画面がこれを行う
@@ -23,6 +24,8 @@ export interface JobSpec {
   enhance?: { input: string; seed: number; status: string };
   /** 作品を描く。プロンプトはエンハンサーの結果から作り、できた画像はその場で作品に足して保存する */
   artwork?: { artwork: Artwork; catalog: ArtCatalog; count: number; width: number; height: number };
+  /** 「髪で隠す」。囲んだ所だけを髪として描き直す。作品の画像は、保存してあるものを読み、できた画像を作品に足して保存する */
+  hair?: { source: { png: Uint8Array } | { artworkId: string; imageId: string }; boxes: Box1000[]; style: string; count: number };
 }
 
 /** fit は、シートの立ち姿の枠。描いた後にはみ出しを確かめ、はみ出していたら seed を変えて描き直す(meta の seed も変わる) */
@@ -81,6 +84,51 @@ async function drawItem(s: Settings, models: ComfyModels, { request, meta, fit }
 
 const aborted = (signal: AbortSignal, e?: unknown) => signal.aborted || (e instanceof DOMException && e.name === "AbortError");
 
+/** 「髪で隠す」。囲んだ所を1つずつ描き直す */
+async function hideWithHair(s: Settings, models: ComfyModels, hair: NonNullable<JobSpec["hair"]>, signal: AbortSignal, status: (text: string) => void, emit: (e: JobEvent) => void): Promise<void> {
+  if (models.engine !== "moss") throw new Error("「髪で隠す」は MOSS-Image だけで使えます。「販売用に作る」を ON にするか、設定で MOSS-Image を選んでください。");
+  const { source, boxes, count } = hair;
+  if (!boxes.length) throw new Error("髪で隠す所を囲んでください。");
+  let parent: ArtImage | undefined;
+  let png: Uint8Array;
+  if ("png" in source) png = source.png;
+  else {
+    parent = (await listArtworks()).find((a) => a.id === source.artworkId)?.images.find((i) => i.id === source.imageId);
+    if (!parent) throw new Error("元の画像が見つかりません(削除された可能性があります)");
+    png = await loadFile(source.artworkId, parent.file, "artworks");
+  }
+  const size = await createImageBitmap(new Blob([png as BlobPart]));
+  const big = boxes.some((b) => patchTooBig(b, size.width, size.height));
+  size.close();
+  if (big) throw new Error("囲んだ範囲が大きすぎます。隠したい所だけを小さく囲んでください。");
+  for (let i = 0; i < count; i++) {
+    const seed = randomSeed();
+    let out = png;
+    let last: Awaited<ReturnType<typeof generateImage>> | undefined;
+    let prompt = "";
+    let negative = "";
+    for (const [n, box] of boxes.entries()) {
+      if (signal.aborted) throw new DOMException("中断しました", "AbortError");
+      const { request, finish } = await hairPatch(out, box, hair.style, seed, i);
+      const prefix = `${count > 1 ? `${i + 1}/${count}枚目:` : ""}${boxes.length > 1 ? `${n + 1}/${boxes.length}か所目:` : ""}`;
+      last = await generateImage(s, models, request, signal, (p) => status(prefix + progressText(p)));
+      out = await finish(last.png);
+      prompt = request.prompt;
+      negative = request.negative ?? "";
+    }
+    if (!last) return;
+    let image: ArtImage | undefined;
+    if (parent && "artworkId" in source) {
+      const { id: _id, file: _file, createdAt: _at, ...rest } = parent;
+      image = artImage({ ...rest, editedFrom: parent.id, commercial: judgeEdited(last.workflow, parent.commercial) });
+      await storeArtworkImage(source.artworkId, image, out).catch((e: unknown) => {
+        throw new Error(`画像を保存できませんでした:${e instanceof Error ? e.message : String(e)}`);
+      });
+    }
+    emit({ t: "result", i, ...last, png: out, models, meta: { seed, prompt, negative }, image });
+  }
+}
+
 /** 作業を行い、進み具合と結果を emit で知らせる。最後に必ず end を知らせる */
 export async function runJob(given: Settings, spec: JobSpec, signal: AbortSignal, emit: (e: JobEvent) => void): Promise<void> {
   let made = 0;
@@ -96,6 +144,14 @@ export async function runJob(given: Settings, spec: JobSpec, signal: AbortSignal
     if (sameMachine(s.comfyUrl, s.ollamaUrl)) {
       status("Ollama のモデルを GPU から外しています");
       await unloadModel(s);
+    }
+    if (spec.hair) {
+      await hideWithHair(s, models, spec.hair, signal, status, (e) => {
+        if (e.t === "result") made++;
+        emit(e);
+      });
+      emit({ t: "end", kind: "done", made });
+      return;
     }
     let enhanced = "";
     if (spec.enhance) {

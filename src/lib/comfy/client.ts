@@ -339,7 +339,7 @@ export async function generateImage(
     if (req.references?.length || req.redraw) onProgress({ phase: "upload" });
     const references: string[] = [];
     for (const ref of req.references ?? []) references.push(await uploadImage(s, ref.name, ref.bytes));
-    const redraw = req.redraw && { name: await uploadImage(s, req.redraw.name, req.redraw.bytes), boxes: req.redraw.boxes, sharp: req.redraw.sharp };
+    const redraw = req.redraw && { name: await uploadImage(s, req.redraw.name, req.redraw.bytes), boxes: req.redraw.boxes, sharp: req.redraw.sharp, denoise: req.redraw.denoise };
     const workflow = comfyWorkflow(models, { ...req, references, redraw }, s.sampling);
     return { workflow, id: await sendWorkflow(s, workflow, wait) };
   });

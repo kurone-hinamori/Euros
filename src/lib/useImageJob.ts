@@ -59,7 +59,7 @@ export function useImageJob(settings: Settings) {
         const models = await detectComfy(settings, { signal: ctrl.signal, onProgress: (p) => !ctrl.signal.aborted && setState({ kind: "running", text: progressText(p) }) });
         if (ctrl.signal.aborted) throw new DOMException("中断しました", "AbortError");
         const spec: JobSpec = { models, ...(settings.commercialOnly ? { commercial: true } : {}), ...prepare(models) };
-        if (!spec.items.length && !spec.enhance && !spec.artwork) {
+        if (!spec.items.length && !spec.enhance && !spec.artwork && !spec.hair) {
           setState({ kind: "idle" });
           return 0;
         }
