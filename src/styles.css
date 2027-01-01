@@ -223,10 +223,13 @@ table.diff td { padding: 4px 8px 4px 0; vertical-align: top; }
 .method > span { display: flex; flex-direction: column; gap: 2px; }
 .method.active { border-color: var(--strong); }
 .region { position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; user-select: none; touch-action: none; cursor: crosshair; }
+.region-scroll { max-height: 75vh; overflow: auto; }
 .region img { display: block; width: 100%; pointer-events: none; }
 .region-box { position: absolute; border: 2px solid #111; background: rgba(17, 17, 17, 0.18); outline: 1px solid #fff; }
 .region-box.drawing { border-style: dashed; }
 .region-box button { position: absolute; top: 2px; right: 2px; padding: 0 6px; line-height: 18px; background: #111; color: #fff; border-color: #111; }
+/* 小さい範囲では、中に置くと囲んだ所が見えなくなる */
+.region-scroll .region-box button { top: -2px; right: auto; left: calc(100% + 4px); }
 
 /* 作品の配置(Freyja の MOSS-Image のページと同じ) */
 .art-bilingual { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }

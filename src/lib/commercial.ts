@@ -55,6 +55,13 @@ export function judgeWorkflow(workflow: unknown): Commercial {
   return mark(reasons, models);
 }
 
+/** 作品の画像の一部を描き直した1枚の判定。元の画像も、販売に使えるものでなければならない */
+export function judgeEdited(workflow: unknown, parent: Commercial | undefined): Commercial {
+  const { reasons, models } = modelReasons(workflow);
+  if (!parent?.ok) reasons.push("元にした画像が販売に使えません");
+  return mark(reasons, [...new Set([...(parent?.models ?? []), ...models])]);
+}
+
 export type Judged = Pick<Revision, "workflow" | "references" | "method" | "parentId" | "imported">;
 
 /** シートの版の判定。前の版の画像を元に描いた版(参照・範囲の描き直し)は、元の版もたどる */

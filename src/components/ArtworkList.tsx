@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { ask, download, isWeb } from "../lib/platform";
-import type { ArtImage, ArtPurpose, Artwork, NotosStory, Settings, TimeOfDay } from "../types";
+import type { ArtImage, ArtPurpose, Artwork, Box1000, NotosStory, Settings, TimeOfDay } from "../types";
 import { ART_ASPECTS, ART_ASPECT_LABEL, ART_PURPOSES, ART_PURPOSE_LABEL, ART_SIZE, TIMES_OF_DAY, TIME_OF_DAY_LABEL } from "../types";
 import { randomSeed } from "../lib/character";
 import { engineOf } from "../lib/comfy";
@@ -13,6 +13,7 @@ import { DEFAULT_COUNT, useImageJob } from "../lib/useImageJob";
 import { confirmLeave, useLeaveGuard } from "../lib/leaveGuard";
 import { CommercialMark, CommercialToggle, useDrawSettings } from "./CommercialMark";
 import { CountSelect, JobStatus } from "./JobControls";
+import { RegionSelector } from "./RegionSelector";
 import { ArtLayoutEditor, BiText, type LibNames, boxLabel } from "./ArtLayoutEditor";
 import { BackgroundPicker, LibThumb } from "./ArtPickers";
 import { SheetViewer } from "./SheetViewer";
@@ -124,6 +125,10 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
   const [catalogTry, setCatalogTry] = useState(0);
   /** まとめて削除するために選んでいる画像の id(null は選んでいないとき) */
   const [picked, setPicked] = useState<string[] | null>(null);
+  /** 「髪で隠す」で囲んだ所(開いていないときは null) */
+  const [hairBoxes, setHairBoxes] = useState<Box1000[] | null>(null);
+  // 囲んだ所は画像ごとに違うので、別の画像を選んだら閉じる
+  useEffect(() => setHairBoxes(null), [shown]);
   /** 本に使う作品では、「販売用に作る」をほかの画面と分けて、開くたびに ON から始める(付け忘れると、本に使えない) */
   const [bookSale, setBookSale] = useState(true);
   const job = useImageJob(useDrawSettings(settings, art.purpose ? bookSale : undefined));
@@ -263,6 +268,43 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
     }
   };
 
+  /** できた画像を、画面の作品に足して見せる(保存は PC の Euros が済ませている) */
+  const addImage = (id: string, img: ArtImage | undefined, show = true) => {
+    if (!img || latest.current.id !== id) return;
+    // 描いている間に構成を直していても、画像だけを足す
+    const keepDirty = JSON.stringify(latest.current) !== savedRef.current;
+    const next = { ...latest.current, images: [img, ...latest.current.images] };
+    setArt(next);
+    if (keepDirty) {
+      const before = JSON.parse(savedRef.current) as Artwork;
+      setSaved(JSON.stringify({ ...before, images: [img, ...before.images] }));
+    } else setSaved(JSON.stringify(next));
+    if (show) setShown(img.id);
+  };
+
+  /** 見ている画像の、囲んだ所だけを髪で描き直す(元の画像は残す) */
+  const hide = async () => {
+    if (!shownImg || !hairBoxes?.length) return;
+    setError("");
+    setNote("");
+    setBusy("generate");
+    // 描いている間は、進み具合の出ているこの欄を閉じないよう、終わってから最初の1枚を見せる
+    let first: ArtImage | undefined;
+    try {
+      await job.runSpec(() => ({ items: [], hair: { source: { artworkId: art.id, imageId: shownImg.id }, boxes: hairBoxes, style: art.style, count } }), {
+        result: (r) => {
+          first ??= r.image;
+          addImage(art.id, r.image, false);
+        },
+      });
+      if (first && latest.current.id === art.id) setShown(first.id);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const generate = async () => {
     setError("");
     setNote("");
@@ -298,19 +340,7 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
           };
         },
         {
-          result: (r) => {
-            const img = r.image;
-            if (!img || latest.current.id !== a.id) return;
-            // 描いている間に構成を直していても、画像だけを足す(保存は PC の Euros が済ませている)
-            const keepDirty = JSON.stringify(latest.current) !== savedRef.current;
-            const next = { ...latest.current, images: [img, ...latest.current.images] };
-            setArt(next);
-            if (keepDirty) {
-              const before = JSON.parse(savedRef.current) as Artwork;
-              setSaved(JSON.stringify({ ...before, images: [img, ...before.images] }));
-            } else setSaved(JSON.stringify(next));
-            setShown(img.id);
-          },
+          result: (r) => addImage(a.id, r.image),
         },
       );
     } catch (e) {
@@ -670,8 +700,11 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
                 <CommercialMark mark={shownImg.commercial} />
                 <div className="row">
                   <span className="muted small-text grow">
-                    {[shownImg.spread && `見開き ${shownImg.width}×${shownImg.height}`, shownImg.cast.join("、"), shownImg.nsfw && "NSFW", shownImg.enhanced && "エンハンサーあり", `seed ${shownImg.seed}`, engineOf(shownImg.engine).label, new Date(shownImg.createdAt).toLocaleString()].filter(Boolean).join(" · ")}
+                    {[shownImg.spread && `見開き ${shownImg.width}×${shownImg.height}`, shownImg.cast.join("、"), shownImg.nsfw && "NSFW", shownImg.enhanced && "エンハンサーあり", shownImg.editedFrom && "髪で隠した画像", `seed ${shownImg.seed}`, engineOf(shownImg.engine).label, new Date(shownImg.createdAt).toLocaleString()].filter(Boolean).join(" · ")}
                   </span>
+                  <button className="small" disabled={locked} onClick={() => setHairBoxes(hairBoxes ? null : [])} title="獣人に出た人間の耳など、囲んだ小さい所だけを髪で描き直します">
+                    {hairBoxes ? "「髪で隠す」をやめる" : "髪で隠す"}
+                  </button>
                   <button className="small" onClick={() => void exportShown()}>
                     {isWeb ? "画像をダウンロード" : "画像を書き出す"}
                   </button>
@@ -679,6 +712,31 @@ function ArtworkEditor(props: { settings: Settings; initial: Artwork; onClose: (
                     この画像を削除
                   </button>
                 </div>
+                {hairBoxes && (
+                  <div style={{ margin: "8px 0 12px" }}>
+                    <RegionSelector
+                      src={shownUrl}
+                      regions={[]}
+                      boxes={hairBoxes}
+                      onChange={setHairBoxes}
+                      disabled={locked}
+                      small
+                      hint="隠したい耳を、首の出ている所まで縦長に囲みます。頭の上の獣の耳と顔は入れないでください:"
+                    />
+                    <div className="row" style={{ marginTop: 8 }}>
+                      {busy === "generate" ? (
+                        <button onClick={job.cancel}>中断</button>
+                      ) : (
+                        <button className="primary" disabled={locked || !hairBoxes.length} onClick={() => void hide()}>
+                          囲んだ所を髪で描き直す
+                        </button>
+                      )}
+                      <CountSelect value={count} onChange={setCount} disabled={locked} />
+                      <JobStatus state={job.state} />
+                    </div>
+                    <p className="muted small-text">元の画像は残し、直した画像を新しく足します。髪の境目が不自然になることもあるので、何枚か作って選んでください。MOSS-Image だけで使えます。</p>
+                  </div>
+                )}
                 <details>
                   <summary className="muted small-text">使ったプロンプト</summary>
                   <pre className="box" style={{ whiteSpace: "pre-wrap" }}>
